@@ -77,6 +77,20 @@ after they have signed in to Studio at least once. That sign-in lazily
 populates the engine's `PrincipalEntity` cache. Until then, only the IdP
 list endpoint under `/v1/admin/users/{id}` returns them.
 
+### Users change their own account
+
+The top bar of Studio shows the username of the person who is signed in. Its
+menu offers **Edit profile**, **Change password** and **Sign out**.
+
+The first two open Keycloak's own pages, which send the user back to Studio
+when they finish or cancel, so Studio never handles a password. Keycloak may
+ask for the current password first. The realm decides which fields can be
+edited: by default, a user cannot change their username.
+
+If an external identity provider does not support Keycloak's
+application-initiated actions, users change their account in that provider's
+own pages.
+
 ### Production caveat
 
 In production with an external OIDC provider, you still configure the IdP
