@@ -9,7 +9,7 @@ Last reviewed: 2026-12-26. Horizon: 2026-09-28 → 2027-01-24. M1–M4 shipped e
 (1.1.0 on 2026-10-14); M5 shipped as 1.2.0 (tagged 2026-11-12, published
 2026-11-22). The public launch is no longer on 1.2.0: it waits for **1.3.0, the
 launch release** (Git sync, Business Entities, Kubernetes; see below), planned
-for 2027-01-24, with the launch from 2027-01-25. N1, the SDK track, B5 and
+for 2027-01-24, with the launch from 2027-01-25. N1, the SDK track and
 M7 C4–C8 follow the launch. M8 (hosted Abada Cloud, 2.0.0) follows M7.
 
 ## 1.3.0 — the launch release
@@ -22,9 +22,9 @@ in 1.3.0, and the public launch (r/java, Show HN, planned around FOSDEM
 | Track | In 1.3.0 | After the launch |
 | --- | --- | --- |
 | Git sync (M6) | G1 export and import, G2 commit SHA on deploy and CI recipe, G3 Git-managed projects, G4 two-way sync between Studio and the branch (added 2026-12-24) | A local authoring tool (VS Code extension), pull requests from Studio |
-| Business Entities | B1 Entity Types and graphical editor, B2 create and seal, B3 attach, B4 change requests | B5 compliance |
+| Business Entities | B1 Entity Types and graphical editor, B2 create and seal, B3 attach, B4 change requests | — |
 | Kubernetes (M7) | C1 Helm chart, C2 engine on Kubernetes, C3 Kubernetes gate in CI | C4–C8 |
-| Other | U0 requests adapted to recent models | N1 Office files, SDK track L1–L7, notifications W1–W5, a Studio `/agents` list |
+| Other | U0 requests adapted to recent models | N1 Office files, SDK track L1–L7, notifications W1–W2, a Studio `/agents` list |
 
 The three tracks run in parallel. G1 comes first in Git sync because G2 and
 the export of Entity Types (B1) build on it; Kubernetes depends on neither.
@@ -282,28 +282,25 @@ worker SDK stays in `sdk/java` for now.
 Added on 2026-12-26. Nothing here enters 1.3.0; dates are set after the launch.
 
 A person learns that work is waiting for them even when Studio is closed.
-Studio first gains one notification centre, then delivery channels are added as
-plugins, Slack first.
+Studio gains one notification centre, and other systems can subscribe to a
+signed webhook.
 
 **Guardrails:** the engine decides who is notified, from task assignment and
-project roles, and a channel only decides how; no network call inside a
-workflow transaction, and a channel that is down never delays a process or
-another channel; nothing leaves the installation until a channel is configured,
-and only to hosts an administrator allows; a message carries the process and
+project roles; no network call inside a workflow transaction, and a webhook
+destination that is down never delays a process or another destination; nothing
+leaves the installation until a webhook is configured, and only to hosts an
+administrator allows; a message carries the process and
 task names, the due date and a link, never process variables unless the project
 chooses to; following the link still requires sign-in and access.
 
 - [ ] W1 Notification centre in Studio: direct links to a task, an instance and an incident; one common event when an incident opens; recipients computed by the engine (assignee, candidate groups, escalation groups, tool approvers, project operators); a bell with read and unread across all projects; preferences per topic; browser notifications while Studio is open in a background tab. Done when a task created in a project that is not open appears in the bell and one click opens it
 - [ ] W2 Signed webhook: subscriptions filtered by project and topic, signed following the Standard Webhooks specification, with a timeout and separate retries per destination; `abada.outbox.webhook-urls` keeps working. Done when a failing destination delays neither the others nor the engine, on PostgreSQL with two engines
-- [ ] W3 Slack and e-mail: the channel plugin contract (settings, test send, delivery result), encrypted credentials, a delivery log; Slack through an app created by the customer, to channels and direct messages; e-mail through the customer's SMTP server; channels chosen per project and per group. Done when nothing is lost after Slack is unreachable for an hour
-- [ ] W4 Microsoft Teams (Power Automate Workflows) and Mattermost, on the W3 contract, with no engine change
-- [ ] W5 Acting from Slack: approve or reject with a button. To be decided first: how the Slack user is proven to be the Abada user who approves
 
 ## Track — Business Entities (1.3.0)
 
 Full specifications: [`business-entities-task-specs.md`](business-entities-task-specs.md).
 Designed and accepted on 2026-12-05 ([ADR-004](../adr/ADR-004-business-entities.md)).
-B1–B4 ship in 1.3.0, the launch release (decided 2026-12-06); B5 follows the launch.
+B1–B4 ship in 1.3.0, the launch release (decided 2026-12-06).
 Opt-in and additive: a process without an `entity` block behaves exactly as before.
 
 A process produces a **Business Entity**: a durable business file with an
@@ -319,7 +316,6 @@ an entity at start or mid-run, to read a pinned version or to change it.
 - [x] B3 Attach: entity on instance start, `entity-attach` node in `read` mode pinned to a version, lineage links, replay on the same version, attached entities in the instance's Entity tab (see [`business-entities.md`](../reference/business-entities.md#attaching-an-entity))
 - [x] B4 Change requests: several change processes per type with allowed fields, change lock, JSON Patch and diff, four-eyes, agent-proposed patches, commit with optimistic check, prefilled form limited to the allowed fields (see [`business-entities.md`](../reference/business-entities.md#changing-an-entity))
 - [x] Links between entities: field type `entity`, one or a list, to any depth, pinned to the signed version; `entity-create` node that seals an entity mid-run (see [`business-entities.md`](../reference/business-entities.md#linking-entities))
-- [ ] B5 Compliance: crypto-shredding of personal data (`pii` fields are already encrypted with a per-entity key since B2), retention and legal hold, evidence export and offline verifier
 
 ## Track — Model compatibility (1.3.0)
 

@@ -73,7 +73,7 @@ retention: { years: 10, legal_hold: allowed }
 | `fields` | 1 to 200 fields. |
 | `change.defaults` | `approvals.min` (1–10, default 1), `approvals.four_eyes` (default true), `sensitive_fields_need` (default 2, never below `approvals.min`). |
 | `change.processes` | Every process allowed to change an entity of this type, each with the top-level `fields` it may change and an optional `approvals` override. A process not listed cannot change the entity. See [Changing an entity](business-entities.md#changing-an-entity). |
-| `retention` | `years` (1–100) and `legal_hold` (`allowed` or `not_allowed`). Applied by B5. |
+| `retention` | `years` (1–100) and `legal_hold` (`allowed` or `not_allowed`). Stored with the type, not applied yet. |
 
 ### Fields
 
