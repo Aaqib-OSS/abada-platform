@@ -63,7 +63,25 @@ describe('project folder import and export', () => {
     expect(importArchive).toHaveBeenCalledTimes(2);
     expect(importArchive.mock.calls[1][2]).toBe(false);
     expect(onImported).toHaveBeenCalledTimes(1);
-    expect(document.body.textContent).toContain('Project folder imported');
+    const done = document.body.querySelector('[role="status"]')!;
+    expect(done.textContent).toContain('Import successful');
+    expect(done.textContent).toContain('Files: 1 added, 1 updated, 1 already up to date.');
+    expect(document.body.textContent).toContain('1 process is imported but not deployed yet');
+    expect(document.body.textContent).not.toContain('processes/triage.apl.yaml');
+    expect(document.body.textContent).not.toContain('README.md');
+  });
+
+  it('does not ask for a deployment when the import changed no process', async () => {
+    const formOnly = { ...plan, entries: plan.entries.filter((entry) => entry.type === 'FORM') };
+    importArchive.mockImplementationOnce(async () => formOnly)
+      .mockImplementationOnce(async () => ({ ...formOnly, applied: true }));
+    const container = render(<ProjectArchiveControls projectId="p1" onImported={() => undefined} />);
+    await choose(container);
+    click(Array.from(document.body.querySelectorAll('button'))
+      .find((button) => button.textContent === 'Import')!);
+    await settle();
+    expect(document.body.textContent).toContain('Import successful');
+    expect(document.body.textContent).not.toContain('not deployed yet');
   });
 
   it('lists the conflicting paths when the import is refused', async () => {

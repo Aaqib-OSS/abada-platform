@@ -178,7 +178,9 @@ and **Import project folder**. Import always runs a dry run first and shows
 what would be created, updated, kept or ignored; nothing is written until
 **Import** is pressed. A refused import lists the conflicting paths, and offers to
 export the project first or to replace these files with the folder's version; the
-plan is shown again before anything is written. Processes open in the editor show
+plan is shown again before anything is written. Once written, the dialog says
+**Import successful**, lists the added and updated files, and reminds you to deploy
+the processes among them: an import never deploys. Processes open in the editor show
 the imported version; an edit the import overtook is one Undo away.
 
 Opening, deploying or starting a process does not rewrite its file. Studio writes

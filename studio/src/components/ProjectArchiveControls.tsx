@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { AlertTriangle, Download, FolderInput, Loader2, X } from 'lucide-react';
+import { AlertTriangle, CheckCircle, Download, FolderInput, Loader2, X } from 'lucide-react';
 import {
   ProjectAPI, ProjectImportAction, ProjectImportConflictError, ProjectImportResult,
 } from '@/api/projects';
@@ -46,6 +46,18 @@ const countByAction = (result: ProjectImportResult): Partial<Record<ProjectImpor
   const counts: Partial<Record<ProjectImportAction, number>> = {};
   for (const entry of result.entries) counts[entry.action] = (counts[entry.action] ?? 0) + 1;
   return counts;
+};
+
+const isProcess = (entry: { type: string }): boolean => entry.type === 'DOCUMENT';
+
+/** What an import did, in one sentence. */
+const outcome = (result: ProjectImportResult): string => {
+  const counts = countByAction(result);
+  const parts = ([['CREATE', 'added'], ['UPDATE', 'updated'], ['UNCHANGED', 'already up to date'],
+    ['KEEP_STUDIO', 'kept as changed in Studio']] as const)
+    .filter(([action]) => counts[action])
+    .map(([action, label]) => `${counts[action]} ${label}`);
+  return parts.length ? `Files: ${parts.join(', ')}.` : 'The folders were created.';
 };
 
 export const ProjectArchiveControls: React.FC<ProjectArchiveControlsProps> = ({
@@ -131,10 +143,43 @@ export const ProjectArchiveControls: React.FC<ProjectArchiveControlsProps> = ({
     );
   };
 
+  const renderDone = (result: ProjectImportResult): React.ReactElement => {
+    const written = result.entries.filter((entry) => entry.action === 'CREATE' || entry.action === 'UPDATE');
+    const toDeploy = written.filter(isProcess).length;
+    return (
+      <div className="space-y-4">
+        <div role="status" className="flex items-start gap-3 rounded-xl border border-mineral-teal/40 bg-mineral-teal/10 p-4">
+          <CheckCircle className="w-8 h-8 shrink-0 text-mineral-teal" />
+          <div className="space-y-1">
+            <p className="text-sm font-semibold text-linen">Import successful</p>
+            <p className="text-xs text-sand">{outcome(result)}</p>
+          </div>
+        </div>
+        {written.length > 0 && (
+          <ul className="max-h-48 overflow-auto space-y-1 font-mono text-[11px] text-linen">
+            {written.map((entry) => (
+              <li key={entry.path} className="flex items-center gap-2">
+                <CheckCircle className="w-3.5 h-3.5 shrink-0 text-mineral-teal" />
+                <span className="break-all">{entry.path}</span>
+                <span className="ml-auto shrink-0 text-sand">{ACTION_LABELS[entry.action]}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+        {toDeploy > 0 && (
+          <p className="rounded-xl border border-saffron/40 px-3 py-2 text-xs text-saffron">
+            Next step: {toDeploy === 1 ? '1 process is imported but not deployed yet. Open it'
+              : `${toDeploy} processes are imported but not deployed yet. Open each one`} and
+            use <strong>Deploy &amp; Start</strong>. Until then, new instances use the previous version, if there is one.
+          </p>
+        )}
+      </div>
+    );
+  };
+
   const renderReview = (): React.ReactElement | null => {
     if (!review) return null;
-    const title = review.kind === 'plan' ? 'Import project folder'
-      : review.kind === 'done' ? 'Project folder imported' : 'Import refused';
+    const title = review.kind === 'conflicts' ? 'Import refused' : 'Import project folder';
     return (
       <div className="fixed inset-0 z-40 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
         <div role="dialog" aria-label={title}
@@ -164,14 +209,7 @@ export const ProjectArchiveControls: React.FC<ProjectArchiveControlsProps> = ({
               {renderSummary(review.plan)}
             </>
           )}
-          {review.kind === 'done' && (
-            <>
-              {renderSummary(review.result)}
-              <p className="text-[11px] text-sand">
-                Export again to get the new base before the next import.
-              </p>
-            </>
-          )}
+          {review.kind === 'done' && renderDone(review.result)}
           {review.kind === 'conflicts' && (
             <>
               <p className="text-[11px] text-desert-rose">{review.message}</p>
@@ -189,8 +227,10 @@ export const ProjectArchiveControls: React.FC<ProjectArchiveControlsProps> = ({
           {error && <p className="text-[11px] text-desert-rose">{error}</p>}
           <div className="flex justify-end gap-2 pt-1">
             <button onClick={() => setReview(null)}
-              className="px-4 py-2 rounded-xl text-xs font-semibold bg-charcoal hover:bg-mocha-hover text-sand border border-hairline">
-              {review.kind === 'plan' ? 'Cancel' : 'Close'}
+              className={`px-4 py-2 rounded-xl text-xs font-semibold ${review.kind === 'done'
+                ? 'bg-mineral-teal hover:bg-mineral-teal-bright text-[#101816]'
+                : 'bg-charcoal hover:bg-mocha-hover text-sand border border-hairline'}`}>
+              {review.kind === 'plan' ? 'Cancel' : review.kind === 'done' ? 'Done' : 'Close'}
             </button>
             {review.kind === 'conflicts' && (
               <>
