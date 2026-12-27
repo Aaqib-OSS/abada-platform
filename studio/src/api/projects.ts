@@ -304,9 +304,14 @@ export class ProjectAPI {
     return { blob: await response.blob(), fileName: match?.[1] ?? 'project.zip' };
   }
 
-  /** Imports a project folder ZIP; `dryRun` reports the plan without writing. */
-  static async importArchive(projectId: string, archive: Blob, dryRun: boolean): Promise<ProjectImportResult> {
-    const response = await authenticatedFetch(`${this.BASE}/${projectId}/import?dryRun=${dryRun}`, {
+  /**
+   * Imports a project folder ZIP; `dryRun` reports the plan without writing. The files of `replace`
+   * take the folder's copy when they conflict.
+   */
+  static async importArchive(projectId: string, archive: Blob, dryRun: boolean,
+    replace: string[] = []): Promise<ProjectImportResult> {
+    const query = new URLSearchParams([['dryRun', String(dryRun)], ...replace.map((path) => ['replace', path])]);
+    const response = await authenticatedFetch(`${this.BASE}/${projectId}/import?${query}`, {
       method: 'POST', headers: { 'Content-Type': 'application/zip' }, body: archive,
     });
     if (response.status === 409) {

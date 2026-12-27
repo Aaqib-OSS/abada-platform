@@ -276,6 +276,49 @@ class ProjectArchiveIntegrationTest {
     }
 
     @Test
+    void aConflictIsReplacedOnlyWhereTheCallerNamesIt() {
+        String project = seededProject("replace");
+        ExportedProject exported = archives.export(project, false);
+        var document = documentRepository.findByProjectIdAndProcessKey(project, "loan").orElseThrow();
+        documents.save(project, document.getId(), document.getEntityVersion(), "Loan approval",
+                apl("loan", "Loan edited in Studio"));
+        trees.lookupForm(project, "approve").ifPresent(form -> trees.replaceResource(project, form.getId(),
+                form.getEntityVersion(), form.getContentType(), bytes("{\"title\":\"Studio\",\"fields\":[]}\n")));
+
+        String loan = "processes/lending/loan.apl.yaml";
+        Map<String, byte[]> edited = new TreeMap<>(exported.files());
+        edited.put(loan, bytes(apl("loan", "Loan edited in Git")));
+        edited.put("forms/approve.json", bytes(FORM_V2));
+
+        // One of the two conflicts is not named: nothing is written, and only that one is left to settle.
+        assertThatThrownBy(() -> archives.importFiles(project, edited, exported.folders(), false, Set.of(loan)))
+                .isInstanceOfSatisfying(ApiException.class, error -> assertThat(
+                        error.details().get("conflicts").toString()).contains("forms/approve.json").doesNotContain(loan));
+        assertThat(documentRepository.findById(document.getId()).orElseThrow().getAplSource())
+                .contains("Loan edited in Studio");
+
+        Set<String> both = Set.of(loan, "forms/approve.json");
+        ImportResult plan = archives.importFiles(project, edited, exported.folders(), true, both);
+        assertThat(plan.entries()).filteredOn(entry -> both.contains(entry.path())).hasSize(2)
+                .allSatisfy(entry -> {
+                    assertThat(entry.action()).isEqualTo(Action.UPDATE);
+                    assertThat(entry.reason()).contains("replaces the copy changed in Studio");
+                });
+        archives.importFiles(project, edited, exported.folders(), false, both);
+        assertThat(documentRepository.findById(document.getId()).orElseThrow().getAplSource())
+                .contains("Loan edited in Git");
+        assertThat(trees.lookupForm(project, "approve").orElseThrow().getContent()).isEqualTo(bytes(FORM_V2));
+
+        // Naming a file that changed in Studio only does not bring the older copy back.
+        ExportedProject base = archives.export(project, false);
+        var current = documentRepository.findById(document.getId()).orElseThrow();
+        documents.save(project, current.getId(), current.getEntityVersion(), "Loan approval",
+                apl("loan", "Loan edited again"));
+        assertThat(action(archives.importFiles(project, base.files(), base.folders(), false, Set.of(loan)), loan))
+                .isEqualTo(Action.KEEP_STUDIO);
+    }
+
+    @Test
     void anExistingDocumentTheFolderHasNoRecordOfIsAConflictUnlessIdentical() {
         String project = seededProject("no-base");
         Map<String, byte[]> files = new TreeMap<>();

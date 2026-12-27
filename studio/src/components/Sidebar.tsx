@@ -13,6 +13,7 @@ interface SidebarProps {
   onSelectWorkflow: (id: string) => void;
   onActivateWorkflow: (workflow: WorkflowFile) => void;
   onRemoveDocument: (documentId: string) => void;
+  onProjectImported?: () => void;
   onAddNode: (kind: NodeKind) => void;
   onNewWorkflowModal: () => void;
   projectId?: string;
@@ -34,6 +35,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onSelectWorkflow,
   onActivateWorkflow,
   onRemoveDocument,
+  onProjectImported,
   onAddNode,
   onNewWorkflowModal,
   projectId,
@@ -141,6 +143,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               onSelectWorkflow={onSelectWorkflow}
               onActivateWorkflow={onActivateWorkflow}
               onRemoveDocument={onRemoveDocument}
+              onImported={onProjectImported}
               onNewWorkflow={onNewWorkflowModal}
               refreshKey={treeRefreshKey}
               readOnly={readOnly}

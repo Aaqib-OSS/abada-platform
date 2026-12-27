@@ -259,7 +259,7 @@ documents). `POST /api/v1/projects/{projectId}/import` takes such a ZIP as the
 request body (`MAINTAINER` or `OWNER`); `dryRun=true` reports the plan without
 writing. An entry changed both in Studio and in the folder since the export
 answers `409 CONCURRENT_MODIFICATION` with `details.conflicts`, and nothing is
-written. Import never deletes. Layout, manifest and rules:
+written, unless `replace=<path>` (repeated) names it to take the folder's copy. Import never deletes. Layout, manifest and rules:
 [`project-folder.md`](project-folder.md).
 
 ## Version history and rollback

@@ -106,6 +106,10 @@ one transaction or nothing.
 
   Any conflict refuses the whole import with `409 CONCURRENT_MODIFICATION`,
   listing every conflicting path in `details.conflicts`. Nothing is written.
+  To take the folder's copy instead, name each of these paths in `replace`:
+  they become `UPDATE`, and Studio's copy of them is lost. A conflict that is
+  not named still refuses the import, and `replace` never touches a file that
+  is not in conflict.
 - **Additive.** What exists in Studio and not in the folder is left as it is and
   reported in `notInImport`. Import never deletes.
 - **Ignored files.** Files outside the six system folders (a repository's
@@ -131,7 +135,7 @@ A read-only [Git-managed project](git-managed-projects.md) refuses a manual impo
 | Method | Path | Role | Notes |
 | --- | --- | --- | --- |
 | `GET` | `/api/v1/projects/{projectId}/export?includeArchived=false` | any project member | `application/zip`, `Content-Disposition: attachment; filename="<slug>.zip"` |
-| `POST` | `/api/v1/projects/{projectId}/import?dryRun=false` | `MAINTAINER` or `OWNER` | body is the ZIP (`application/zip` or `application/octet-stream`) |
+| `POST` | `/api/v1/projects/{projectId}/import?dryRun=false` | `MAINTAINER` or `OWNER` | body is the ZIP (`application/zip` or `application/octet-stream`); `replace=<path>`, repeated, settles a conflict for the folder's copy |
 
 The ZIP is reproducible: entries in path order with one fixed timestamp. On
 import, a ZIP whose entries all sit under one top folder holding
@@ -172,6 +176,11 @@ curl -fsS -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/zip" \
 The **Project** panel header has **Export project folder** (downloads the ZIP)
 and **Import project folder**. Import always runs a dry run first and shows
 what would be created, updated, kept or ignored; nothing is written until
-**Import** is pressed. A refused import lists the conflicting paths. A process
-open in the editor during an import keeps its old revision: saving it after
-the import is refused with the usual conflict, so reload it first.
+**Import** is pressed. A refused import lists the conflicting paths, and offers to
+export the project first or to replace these files with the folder's version; the
+plan is shown again before anything is written. Processes open in the editor show
+the imported version; an edit the import overtook is one Undo away.
+
+Opening, deploying or starting a process does not rewrite its file. Studio writes
+it when the process is edited, with its own YAML formatting and the positions of
+the steps.

@@ -158,6 +158,11 @@ export function useProjectWorkspace(authenticated: boolean) {
     load().catch((reason) => console.error('The synchronized files could not be loaded', reason));
   }, [activeProjectId, gitLink, gitTwoWay, linkedCommit, showDocuments, mergeDocuments]);
 
+  /** Shows what an import changed in the open project, and stays on the open process. */
+  const reloadDocuments = useCallback(async () => {
+    if (activeProjectId) mergeDocuments((await ProjectAPI.documents(activeProjectId)).map(ProjectAPI.workflow));
+  }, [activeProjectId, mergeDocuments]);
+
   // What is saved or changed in the project tree shows at once as waiting for its commit.
   useEffect(() => {
     if (gitTwoWay && treeRefreshKey > 0) void refreshGitLink();
@@ -311,13 +316,14 @@ export function useProjectWorkspace(authenticated: boolean) {
     }
     const before = workflows.find((wf) => wf.id === targetId);
     if (before && kind !== null) recordHistory(targetId, before, updater(before), kind);
-    // Opening a process lays it out; that alone is no change to commit. The layout is saved with the next edit.
-    if (before && kind === null && gitTwoWay
+    // Opening a process lays it out; that alone is no change to save, or an import would take it for an edit
+    // (and a two-way project would commit it). The layout is saved with the next edit.
+    if (before && kind === null
       && persistedFingerprint.current.get(targetId) === workflowFingerprint(before)) {
       persistedFingerprint.current.set(targetId, workflowFingerprint(updater(before)));
     }
     setWorkflows((prev) => prev.map((wf) => (wf.id === targetId ? updater(wf) : wf)));
-  }, [activeWorkflowId, workflows, recordHistory, gitManaged, gitTwoWay]);
+  }, [activeWorkflowId, workflows, recordHistory, gitManaged]);
 
   /**
    * Replaces a whole process document as one undo step (the YAML editor's apply, an applied AI
@@ -350,7 +356,13 @@ export function useProjectWorkspace(authenticated: boolean) {
   const canUndo = !gitManaged && (activeHistory?.past.length ?? 0) > 0;
   const canRedo = !gitManaged && (activeHistory?.future.length ?? 0) > 0;
 
+  /** True when the project already holds the process as shown, so a save would only rewrite its file. */
+  const isSaved = useCallback((workflow: WorkflowFile) => !!workflow.documentId
+    && persistedFingerprint.current.get(workflow.id) === workflowFingerprint(workflow), []);
+
   return {
+    isSaved,
+    reloadDocuments,
     workflows,
     setWorkflows,
     activeWorkflowId,
