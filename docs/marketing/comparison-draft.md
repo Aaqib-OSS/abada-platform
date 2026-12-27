@@ -12,7 +12,7 @@ factual and generous: say where each alternative is the better choice.
 | Human approval of agent tool calls with exact arguments | Yes | No | **[verify]** | In your code | **[verify]** | Interrupts, in your code |
 | Human tasks and forms | Yes | Yes | Yes | No (build it) | Limited **[verify]** | No |
 | Storage | PostgreSQL + RustFS (task files), both self-hosted, from 1.2 | Relational DBs | Zeebe + Elasticsearch/OpenSearch **[verify]** | Cassandra / MySQL / PostgreSQL | PostgreSQL / SQLite | Checkpointer of your choice |
-| Self-hosted | Yes, all features | Yes | Licence terms apply **[verify]** | Yes | Fair-code licence **[verify]** | Library |
+| Self-hosted | Yes | Yes | Licence terms apply **[verify]** | Yes | Fair-code licence **[verify]** | Library |
 | Licence | AGPL-3.0 (SDK Apache-2.0) | Apache-2.0 | **[verify]** | MIT | Sustainable Use **[verify]** | MIT |
 
 ## Where the alternative is the better choice

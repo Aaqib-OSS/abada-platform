@@ -12,7 +12,7 @@ import { Reveal, Section, SectionHead } from "./primitives";
 const TERMS = [
   {
     title: "Production use, at no cost",
-    body: "No licence fee, seat count or enterprise edition. The repository is the product.",
+    body: "No licence fee and no seat count: the AGPL-3.0 licence covers production use.",
   },
   {
     title: "Change it as you need",
