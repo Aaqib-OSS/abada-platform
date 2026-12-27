@@ -3,7 +3,7 @@
 The tasks of the Business Entities track. The roadmap lists them; this file
 holds what each one means. Designed and accepted on 2026-12-05
 ([ADR-004](../adr/ADR-004-business-entities.md)). The track starts after M6;
-B1–B4 ship in 1.3.0, the launch release (decided 2026-12-06); B5 follows the launch.
+B1–B4 ship in 1.3.0, the launch release (decided 2026-12-06).
 
 **Guardrails:** opt-in and additive; a process without an `entity` block
 behaves exactly as before; no existing table, route or APL field changes
@@ -117,7 +117,6 @@ API v1, additive: `GET /v1/entities?type=&key=`,
 | B3 Attach | `entity` on instance start; `entity-attach` node in `read` mode pinned to a version; `entity_links`; E15 replay reads the same version | A complaint process loads the KYC file by key and the view shows which version it read |
 | B4 Change requests | `change.processes` list with allowed fields and per-process approvals; `change` mode; change lock and optimistic `base_version` check; JSON Patch with reason; diff in the human task; four-eyes; agent-proposed patch; commit by engine command; a process not in the list, or a patch touching a field outside its list, is rejected | An agent proposes `risk_level: high` in `kyc_risk_review`, two people approve, v2 appears with its diff; the requester cannot self-approve; `kyc_address_change` cannot touch `risk_level` |
 | Links (1.3.0) | Field type `entity` (one or a list, any depth) pinned to version and chain hash; `entity-create` node; links and list changes in Studio | A change of owner creates the new owner, then links them to the company after approval; a licence opens to its company, then to its owners |
-| B5 Compliance | Crypto-shredding of `pii` fields, by destroying the per-entity data key they are already encrypted with since B2; retention and legal hold; evidence export (versions, chain, public keys) and offline verifier; RFC 3161 timestamps and external KMS as options | An entity is erased under GDPR, its chain still verifies, and the export verifies offline |
 
 ## B1 — Engine side (done)
 
@@ -149,7 +148,7 @@ at deployment against the project's type, which is pinned in `entity_types`
 `ABADA-APL-ENTITY-003`); tables in `V46`; sealing in the transaction of the
 completing command, RFC 8785 canonical content, SHA-256 hash chain, Ed25519
 signature, `pii` fields encrypted with a per-entity data key from the start
-(so B5 can shred without changing the hash format); `entity.created` outbox
+(so a key can be destroyed without changing the hash format); `entity.created` outbox
 event without field values; read, verify and public-key API under
 `/v1/projects/{projectId}/entities`. Reference:
 [`business-entities.md`](../reference/business-entities.md).
@@ -181,7 +180,7 @@ Choices the sketch left open:
 - The entity on start is the query parameter `entityKey`, since the request body
   is the plain variable map.
 - `pii` fields stay out of the variable: variables are stored in clear, so
-  copying them there would defeat the crypto-shredding of B5.
+  copying them there would defeat that encryption.
 - A step that cannot read its entity opens the incident `ENTITY_NOT_ATTACHED`
   instead of failing the command that reached it; at start, the start is refused.
 - A called process cannot start on an entity; it takes the key as an input.

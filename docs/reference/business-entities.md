@@ -5,7 +5,7 @@ verifiable entity when it completes; another process attaches it, read only, at
 start or mid-run; a process in `change` mode proposes the next version, which is
 sealed once people approve it. An entity can link others, and a step can create one
 mid-run. Crypto-shredding and offline
-verification are B5 ([ADR-004](../adr/ADR-004-business-entities.md),
+verification are not implemented ([ADR-004](../adr/ADR-004-business-entities.md),
 [task specifications](../development/business-entities-task-specs.md)).
 Nothing here changes a process without `metadata.entity` or an entity step.
 
@@ -157,7 +157,7 @@ signature      = Ed25519( the 32 bytes of chain_sha256 ), base64
 
 JCS is the JSON Canonicalization Scheme, RFC 8785; hashes are lower-case hex.
 The hash covers the stored content, `pii` ciphertext included, so erasing a
-data key later (B5) leaves the chain verifiable. The signing key is an
+data key leaves the chain verifiable. The signing key is an
 Ed25519 installation key created on the first seal; its private part is
 stored encrypted with `ABADA_ENCRYPTION_KEY` (the engine logs a warning when
 that variable is not set and the public development key protects it). Each
@@ -225,7 +225,7 @@ does not exist. A loop uses it to gather several entities.
   and keeps it: a later version changes neither the variable nor the lineage. A
   step that runs again, in a loop, reads and records the version current then.
 - **`pii` fields are left out** of `data`. Variables are stored in clear and
-  would outlive the erasure of the entity's data key (B5). Members who may read
+  would outlive the erasure of the entity's data key. Members who may read
   them see them in the entity itself, from the **Entity** tab.
 - **Integrity first.** The engine verifies the whole chain before it reads. An
   entity that fails, was erased or does not exist is not attached.
@@ -568,4 +568,4 @@ instance shows the same request.
 - A called process (`call-process`, `for-each`, `delegates`) cannot start on an
   entity: pass the key as an input and attach it inside.
 - Retention, legal hold, crypto-shredding, offline verifier, key rotation
-  command (B5).
+  command.
