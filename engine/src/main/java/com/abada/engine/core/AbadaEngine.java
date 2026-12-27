@@ -84,6 +84,8 @@ public class AbadaEngine {
     private final com.abada.engine.entity.EntitySealService entitySeals;
     private final com.abada.engine.entity.EntityAttachService entityAttachments;
     private final com.abada.engine.entity.EntityChangeService entityChanges;
+    private final com.abada.engine.core.messaging.StartTriggerService startTriggers;
+    private final com.abada.engine.core.messaging.ProcessMessageService messages;
     private final com.abada.engine.files.ProcessFileService processFiles;
     private final com.abada.engine.core.replay.StartInputService startInputs;
     private final com.abada.engine.core.agent.DecisionInputEvidenceRecorder decisionInputs;
@@ -144,7 +146,11 @@ public class AbadaEngine {
             com.abada.engine.entity.EntityBindingService entityBindings,
             com.abada.engine.entity.EntitySealService entitySeals,
             com.abada.engine.entity.EntityAttachService entityAttachments,
-            com.abada.engine.entity.EntityChangeService entityChanges) {
+            com.abada.engine.entity.EntityChangeService entityChanges,
+            @Lazy com.abada.engine.core.messaging.StartTriggerService startTriggers,
+            @Lazy com.abada.engine.core.messaging.ProcessMessageService messages) {
+        this.startTriggers = startTriggers;
+        this.messages = messages;
         this.entityChanges = entityChanges;
         this.entityAttachments = entityAttachments;
         this.formSnapshots = formSnapshots;
@@ -295,11 +301,14 @@ public class AbadaEngine {
                 issues.addAll(parseResult.report().issues());
                 throw new com.abada.engine.bpmn.compatibility.BpmnValidationException(issues);
             }
-            if (!forms.warnings().isEmpty() || !entity.warnings().isEmpty()) {
+            List<com.abada.engine.bpmn.compatibility.BpmnValidationIssue> triggerWarnings =
+                    com.abada.engine.core.messaging.StartTriggerService.warnings(definition, Instant.now());
+            if (!forms.warnings().isEmpty() || !entity.warnings().isEmpty() || !triggerWarnings.isEmpty()) {
                 List<com.abada.engine.bpmn.compatibility.BpmnValidationIssue> issues =
                         new ArrayList<>(parseResult.report().issues());
                 issues.addAll(forms.warnings());
                 issues.addAll(entity.warnings());
+                issues.addAll(triggerWarnings);
                 parseResult = new BpmnParseResult(definition, new com.abada.engine.bpmn.compatibility.CompatibilityReport(
                         parseResult.report().detectedProfiles(), parseResult.report().mappings(), issues),
                         parseResult.activeProfiles(), parseResult.detectedNamespaces());
@@ -308,6 +317,7 @@ public class AbadaEngine {
                     callTargets.toJson(calls.targets()), formSnapshots.toJson(forms.snapshots()),
                     entityBindings.toJson(entity.binding()), entityBindings.createsToJson(entity.creates()),
                     gitSource);
+            startTriggers.sync(projectId, definition, persisted.getDeploymentId(), Instant.now());
             historyService.record("PROCESS_DEFINITION_DEPLOYED", null, definition.getId(), null,
                     Map.of("deploymentId", persisted.getDeploymentId(), "version", persisted.getVersion(),
                             "projectId", projectId));
@@ -479,6 +489,35 @@ public class AbadaEngine {
     public ProcessInstance startProcess(String projectId,
             @SpanTag("process.definition.id") String processDefinitionId, String username,
             Map<String, Object> initialVariables, String entityKey) {
+        return start(projectId, processDefinitionId, username, initialVariables, entityKey, StartOrigin.MANUAL);
+    }
+
+    /**
+     * What started an instance.
+     *
+     * @param details recorded with the start in the instance's history; empty for a start by a person
+     * @param messageDepth how many messages in a row started one process after another before it
+     */
+    public record StartOrigin(Map<String, Object> details, int messageDepth) {
+        public static final StartOrigin MANUAL = new StartOrigin(Map.of(), 0);
+    }
+
+    /** Starts an instance of the current version because of one of its start triggers. */
+    @AtomicRuntimeCommand
+    public ProcessInstance startByTrigger(String projectId, String processKey, String startedBy,
+            Map<String, Object> variables, StartOrigin origin) {
+        return start(projectId, processKey, startedBy, variables, null, origin);
+    }
+
+    /** The start triggers of the current version of a process. */
+    public List<com.abada.engine.core.model.StartTriggerMeta> getStartTriggers(String projectId, String processKey) {
+        ProcessDefinitionEntity deployment = persistenceService.findProcessDefinitionByProjectAndId(projectId,
+                processKey);
+        return deployment == null ? List.of() : cacheDefinition(deployment).getStartTriggers();
+    }
+
+    private ProcessInstance start(String projectId, String processDefinitionId, String username,
+            Map<String, Object> initialVariables, String entityKey, StartOrigin origin) {
         Timer.Sample sample = engineMetrics.startProcessTimer();
         Span span = tracer.spanBuilder("abada.process.start").startSpan();
 
@@ -499,7 +538,7 @@ public class AbadaEngine {
             }
 
             ProcessInstance instance = launch(deployment, definition, projectId, username, initialVariables, null,
-                    entityKey);
+                    entityKey, origin);
             span.setAttribute("process.instance.id", instance.getId());
             span.setAttribute("process.definition.id", processDefinitionId);
             span.setAttribute("process.definition.name", definition.getName());
@@ -522,7 +561,7 @@ public class AbadaEngine {
      */
     private ProcessInstance launch(ProcessDefinitionEntity deployment, ParsedProcessDefinition definition,
             String projectId, String username, Map<String, Object> initialVariables,
-            ProcessInstance.Lineage lineage, String entityKey) {
+            ProcessInstance.Lineage lineage, String entityKey, StartOrigin origin) {
         String processDefinitionId = definition.getId();
         ProcessInstance instance = new ProcessInstance(definition);
         instance.setProcessDefinitionDeploymentId(deployment.getDeploymentId());
@@ -530,6 +569,7 @@ public class AbadaEngine {
         instance.putAllVariables(initialVariables);
         instance.setStartedBy(username != null && !username.isBlank() ? username : "system");
         instance.setLineage(lineage);
+        instance.setMessageDepth(origin.messageDepth());
         instance.setEntityAttacher(entityAttachments.current(projectId));
         attachEntityAtStart(instance, entityKey);
 
@@ -551,7 +591,7 @@ public class AbadaEngine {
         entity.setStartedBy(instance.getStartedBy());
         persistRuntimeState(instance, entity);
 
-        Map<String, Object> started = new LinkedHashMap<>();
+        Map<String, Object> started = new LinkedHashMap<>(origin.details());
         if (lineage != null) {
             started.put("parentInstanceId", lineage.parentInstanceId());
             started.put("parentTokenId", lineage.parentTokenId());
@@ -1070,7 +1110,8 @@ public class AbadaEngine {
         }
         ProcessInstance child = launch(childDeployment, childDefinition, instance.getProjectId(),
                 instance.getStartedBy(), inputs, new ProcessInstance.Lineage(instance.getId(), tokenId, call.id(),
-                        instance.getRootInstanceId(), depth), null);
+                        instance.getRootInstanceId(), depth), null,
+                new StartOrigin(Map.of(), instance.getMessageDepth()));
         Map<String, Object> details = new LinkedHashMap<>();
         details.put("childInstanceId", child.getId());
         details.put("processKey", target.processKey());
@@ -1114,7 +1155,8 @@ public class AbadaEngine {
         }
         ProcessInstance child = launch(childDeployment, childDefinition, instance.getProjectId(),
                 instance.getStartedBy(), inputs, new ProcessInstance.Lineage(instance.getId(), tokenId, activityId,
-                        instance.getRootInstanceId(), instance.getCallDepth() + 1, startedByAgentJson), null);
+                        instance.getRootInstanceId(), instance.getCallDepth() + 1, startedByAgentJson), null,
+                new StartOrigin(Map.of(), instance.getMessageDepth()));
         Map<String, Object> details = new LinkedHashMap<>();
         details.put("childInstanceId", child.getId());
         details.put("processKey", target.processKey());
@@ -1393,7 +1435,8 @@ public class AbadaEngine {
         // The row names its child before the child can end, so its CHILD_DONE job always finds it.
         ProcessInstance child = launch(childDeployment, childDefinition, instance.getProjectId(),
                 instance.getStartedBy(), inputs, new ProcessInstance.Lineage(instance.getId(), tokenId, call.id(),
-                        instance.getRootInstanceId(), depth), null);
+                        instance.getRootInstanceId(), depth), null,
+                new StartOrigin(Map.of(), instance.getMessageDepth()));
         row.setState(com.abada.engine.persistence.entity.ForEachItemEntity.State.RUNNING);
         row.setChildInstanceId(child.getId());
         forEachItems.save(row);
@@ -1720,6 +1763,7 @@ public class AbadaEngine {
         instance.setEntityAttacher(entityAttachments.current(entity.getProjectId()));
         instance.setEntityVersion(entity.getEntityVersion());
         instance.setStartedBy(entity.getStartedBy());
+        instance.setMessageDepth(entity.getMessageDepth());
         if (entity.getParentInstanceId() != null) {
             instance.setLineage(new ProcessInstance.Lineage(entity.getParentInstanceId(), entity.getParentTokenId(),
                     entity.getParentActivityId(), entity.getRootInstanceId(), entity.getCallDepth(),
@@ -2429,13 +2473,20 @@ public class AbadaEngine {
             if (definition.isCatchEvent(activityId)) {
                 EventMeta eventMeta = definition.getEvents().get(activityId);
                 if (eventMeta != null && eventMeta.type() == EventMeta.EventType.TIMER) {
+                    Instant dueAt;
                     try {
-                        Duration duration = Duration.parse(eventMeta.definitionRef());
-                        jobScheduler.scheduleJob(instance.getId(), activityId, token.id(),
-                                Instant.now().plus(duration));
+                        dueAt = eventMeta.timer().dueAt(Instant.now(), instance.getVariables());
+                    } catch (com.abada.engine.core.model.TimerSpec.InvalidTimerException e) {
+                        // The date was valid when the token arrived here, so this timer already has its job:
+                        // a variable changed since then does not move it.
+                        log.debug("Timer {} of instance {} keeps its scheduled date: {}", activityId,
+                                instance.getId(), e.getMessage());
+                        continue;
+                    }
+                    try {
+                        jobScheduler.scheduleJob(instance.getId(), activityId, token.id(), dueAt);
                     } catch (Exception e) {
-                        throw new ProcessEngineException("Could not persist timer " + activityId
-                                + " with duration " + eventMeta.definitionRef(), e);
+                        throw new ProcessEngineException("Could not persist timer " + activityId, e);
                     }
                 }
             }
@@ -2503,6 +2554,7 @@ public class AbadaEngine {
         entity.setEndDate(instance.getEndDate());
         entity.setVariablesJson(writeMap(instance.getVariables()));
         entity.setStartedBy(instance.getStartedBy());
+        entity.setMessageDepth(instance.getMessageDepth());
         entity.setActiveTokensJson(writeValue(instance.getActiveTokens()));
         entity.setJoinExpectedTokensJson(writeValue(instance.getJoinExpectedTokens()));
         entity.setJoinArrivedTokensJson(writeValue(instance.getJoinArrivedTokens()));
@@ -2545,6 +2597,7 @@ public class AbadaEngine {
             processTokenRepository.saveAll(changed.stream().map(token -> toEntity(instance, token)).toList());
             instance.markTokensClean();
         }
+        messages.store(instance);
     }
 
     /**

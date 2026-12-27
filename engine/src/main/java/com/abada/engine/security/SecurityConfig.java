@@ -63,6 +63,9 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.POST, "/v1/projects/*/authoring/generate").authenticated()
                 .requestMatchers(HttpMethod.POST, "/v1/projects/*/processes/*/start")
                         .hasAnyAuthority("SCOPE_process:control", AbadaRoles.PROCESS_CONTROLLER, AbadaRoles.ADMIN)
+                // Pausing an automatic start decides whether instances start: the same right as starting one.
+                .requestMatchers(HttpMethod.POST, "/v1/projects/*/start-triggers/**")
+                        .hasAnyAuthority("SCOPE_process:control", AbadaRoles.PROCESS_CONTROLLER, AbadaRoles.ADMIN)
                 .requestMatchers(HttpMethod.POST, "/v1/projects/*/events/**")
                         .hasAnyAuthority("SCOPE_process:control", AbadaRoles.PROCESS_CONTROLLER, AbadaRoles.ADMIN)
                 .requestMatchers(HttpMethod.GET, "/v1/projects/*/tasks/**")

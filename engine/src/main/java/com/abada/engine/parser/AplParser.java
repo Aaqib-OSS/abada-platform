@@ -30,6 +30,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Arrays;
 import org.springframework.stereotype.Component;
 import java.util.HashSet;
@@ -112,7 +113,7 @@ public final class AplParser {
              "webhook", "end", "agent", "engine-task", "decision-table", "script",
              "approval-gate", "condition", "inclusive", "parallel", "event-gateway",
              "message-catch", "timer", "signal", "human-input", "call-process", "for-each", "entity-attach",
-             "entity-create");
+             "entity-create", "message-send");
 
     /** The task name column. */
     private static final int MAX_STEP_NAME_LENGTH = 255;
@@ -339,6 +340,8 @@ public final class AplParser {
         Map<String, DecisionTableMeta> decisionTables = new LinkedHashMap<>();
         Map<String, com.abada.engine.core.model.EntityAttachMeta> entityAttaches = new LinkedHashMap<>();
         Map<String, com.abada.engine.core.model.EntityCreateMeta> entityCreates = new LinkedHashMap<>();
+        Map<String, com.abada.engine.core.model.MessageSendMeta> messageSends = new LinkedHashMap<>();
+        List<com.abada.engine.core.model.StartTriggerMeta> startTriggers = new ArrayList<>();
         Map<String, EventMeta> events = new LinkedHashMap<>();
         Map<String, GatewayMeta> gateways = new LinkedHashMap<>();
         Map<String, Object> endEvents = new LinkedHashMap<>();
@@ -356,7 +359,8 @@ public final class AplParser {
             try {
                 String nodeName = stepName(node);
                 switch (type) {
-                    case "webhook" -> { /* start; routed via `next` */ }
+                    // The start; routed via `next`, and started by a person, the API or one of its triggers.
+                    case "webhook" -> startTriggers.addAll(parseStartTriggers(node, nodeId, entityBinding));
                     case "end" -> {
                         if (node.hasNonNull("next")) {
                             throw validation("next", "end node '" + nodeId + "' must not declare a 'next' node");
@@ -400,6 +404,7 @@ public final class AplParser {
                         scriptTasks.put(nodeId, new ScriptTaskMeta(nodeId, nodeName, format, script));
                     }
                     case "entity-attach" -> entityAttaches.put(nodeId, parseEntityAttach(node, nodeId, nodeName));
+                    case "message-send" -> messageSends.put(nodeId, parseMessageSend(node, nodeId, nodeName));
                     case "entity-create" -> entityCreates.put(nodeId, parseEntityCreate(node, nodeId, nodeName));
                     case "approval-gate" -> {
                         JsonNode assignees = node.path("assignees");
@@ -586,19 +591,8 @@ public final class AplParser {
                                             EventMeta.EventType.MESSAGE, message);
                                 }
                                 case "timer" -> {
-                                    String duration = child.path("duration").asText(null);
-                                    if (duration == null || duration.isBlank()) {
-                                        throw validation("events", "event-gateway '" + nodeId
-                                                + "' timer event requires a non-empty 'duration'");
-                                    }
-                                    try {
-                                        Duration.parse(duration);
-                                    } catch (Exception exception) {
-                                        throw validation("events", "event-gateway '" + nodeId
-                                                + "' timer event declares invalid ISO-8601 duration '" + duration + "'");
-                                    }
-                                    yield new EventMeta(childId, stepName(child),
-                                            EventMeta.EventType.TIMER, duration);
+                                    yield EventMeta.timer(childId, stepName(child),
+                                            parseWait(child, "event-gateway '" + nodeId + "' timer event", "events"));
                                 }
                                 case "signal" -> {
                                     String signal = child.path("signal").asText(null);
@@ -633,17 +627,8 @@ public final class AplParser {
                         events.put(nodeId, new EventMeta(nodeId, nodeName, EventMeta.EventType.MESSAGE, message));
                     }
                     case "timer" -> {
-                        String duration = node.path("duration").asText(null);
-                        if (duration == null || duration.isBlank()) {
-                            throw validation("duration", "timer node '" + nodeId + "' requires a non-empty 'duration'");
-                        }
-                        try {
-                            Duration.parse(duration);
-                        } catch (Exception exception) {
-                            throw validation("duration", "timer node '" + nodeId
-                                    + "' declares invalid ISO-8601 duration '" + duration + "'");
-                        }
-                        events.put(nodeId, new EventMeta(nodeId, nodeName, EventMeta.EventType.TIMER, duration));
+                        events.put(nodeId, EventMeta.timer(nodeId, nodeName,
+                                parseWait(node, "timer node '" + nodeId + "'", null)));
                     }
                     case "signal" -> {
                         String signal = node.path("signal").asText(null);
@@ -733,6 +718,13 @@ public final class AplParser {
             parseReviews(nodesById, pointerById, flows, userTasks, reviews, errors);
             checkApprovalSteps(entityBinding, userTasks, errors);
         }
+        for (com.abada.engine.core.model.MessageSendMeta send : messageSends.values()) {
+            if (startTriggers.stream().anyMatch(trigger -> send.message().equals(trigger.message()))) {
+                errors.add(issueAt(pointerById.get(send.id()) + "/message", send.id(), "message-send node '"
+                        + send.id() + "' sends '" + send.message() + "', the message that starts this same process;"
+                        + " every instance would start another one without end"));
+            }
+        }
         if (!errors.isEmpty()) throw new BpmnValidationException(errors);
 
         String definitionId = processId;
@@ -744,7 +736,7 @@ public final class AplParser {
                 .withDelegations(delegations).withReviews(reviews)
                 .withSensitiveVariables(AplVariables.sensitiveNames(root))
                 .withEntityBinding(entityBinding).withEntityAttaches(entityAttaches)
-                .withEntityCreates(entityCreates);
+                .withEntityCreates(entityCreates).withMessageSends(messageSends).withStartTriggers(startTriggers);
         if (enforceDeploymentPolicy) {
             // Every cycle must be bounded. Checked on deployment only, like the
             // execution policy, so reloading stored definitions never changes.
@@ -1095,6 +1087,210 @@ public final class AplParser {
                     + " result_variable");
         }
         return list;
+    }
+
+    private static final int MAX_MESSAGE_NAME = 255;
+
+    /** A wait: exactly one of {@code duration}, {@code at} and {@code cron}, the last two with a {@code timezone}. */
+    private static com.abada.engine.core.model.TimerSpec parseWait(JsonNode node, String owner, String at) {
+        List<String> given = java.util.stream.Stream.of("duration", "at", "cron")
+                .filter(name -> present(node.path(name))).toList();
+        if (given.size() > 1) {
+            throw validation(at != null ? at : given.get(1), owner + " declares " + String.join(" and ", given)
+                    + "; keep one of duration, at and cron");
+        }
+        String field = given.isEmpty() ? "duration" : given.getFirst();
+        String value = node.path(field).asText("");
+        if (value.isBlank()) {
+            throw validation(at != null ? at : field, owner + " requires a non-empty '" + field + "'"
+                    + (given.isEmpty() ? " (or 'at' or 'cron')" : ""));
+        }
+        if ("duration".equals(field) && present(node.path("timezone"))) {
+            throw validation(at != null ? at : "timezone", owner + " declares a timezone, which only 'at' and"
+                    + " 'cron' use");
+        }
+        return checked(new com.abada.engine.core.model.TimerSpec(
+                com.abada.engine.core.model.TimerSpec.Kind.valueOf(field.toUpperCase(Locale.ROOT)), value.strip(),
+                timezone(node), null, null), owner, at != null ? at : field);
+    }
+
+    private static String timezone(JsonNode node) {
+        String zone = node.path("timezone").asText("");
+        return zone.isBlank() ? null : zone.strip();
+    }
+
+    private static com.abada.engine.core.model.TimerSpec checked(com.abada.engine.core.model.TimerSpec spec,
+            String owner, String at) {
+        try {
+            spec.check();
+            return spec;
+        } catch (com.abada.engine.core.model.TimerSpec.InvalidTimerException exception) {
+            if (spec.kind() == com.abada.engine.core.model.TimerSpec.Kind.DURATION) {
+                throw validation(at, owner + " declares invalid ISO-8601 duration '" + spec.value() + "'");
+            }
+            throw validation(at, owner + ": " + exception.getMessage());
+        } catch (com.abada.engine.expression.ExpressionCompileException exception) {
+            throw validation(at, owner + ": '" + spec.value() + "' is neither a date such as"
+                    + " 2027-01-25T09:00:00+01:00 nor a valid expression: " + exception.getMessage());
+        }
+    }
+
+    /**
+     * {@code triggers} of the start node: each entry is a {@code message} name, or a schedule given by exactly
+     * one of {@code at}, {@code cron} and {@code every}. The process can always be started by hand as well.
+     */
+    private static List<com.abada.engine.core.model.StartTriggerMeta> parseStartTriggers(JsonNode node,
+            String nodeId, com.abada.engine.core.model.EntityBindingMeta entity) {
+        JsonNode declared = node.path("triggers");
+        if (!present(declared)) return List.of();
+        String owner = "start node '" + nodeId + "'";
+        if (!declared.isArray() || declared.isEmpty()) {
+            throw validation("triggers", owner + " triggers must be a non-empty list");
+        }
+        if (declared.size() > com.abada.engine.core.model.StartTriggerMeta.MAX_TRIGGERS) {
+            throw validation("triggers", owner + " declares more than "
+                    + com.abada.engine.core.model.StartTriggerMeta.MAX_TRIGGERS + " triggers");
+        }
+        if (entity != null && entity.startsOnAnEntity()) {
+            throw validation("triggers", owner + " declares triggers, but this process starts on an entity"
+                    + " (metadata.entity mode read or change), whose key only a person or the API gives");
+        }
+        List<com.abada.engine.core.model.StartTriggerMeta> triggers = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (int index = 0; index < declared.size(); index++) {
+            JsonNode entry = declared.get(index);
+            String at = "triggers/" + index;
+            String what = owner + " trigger " + (index + 1);
+            List<String> given = java.util.stream.Stream.of("message", "at", "cron", "every")
+                    .filter(name -> present(entry.path(name))).toList();
+            if (given.size() != 1) {
+                throw validation(at, what + " must declare exactly one of message, at, cron and every");
+            }
+            String kind = given.getFirst();
+            String value = entry.path(kind).asText("").strip();
+            if (value.isEmpty()) throw validation(at + "/" + kind, what + " has an empty '" + kind + "'");
+            com.abada.engine.core.model.StartTriggerMeta trigger;
+            if ("message".equals(kind)) {
+                for (String field : List.of("timezone", "from", "times", "variables")) {
+                    if (present(entry.path(field))) {
+                        throw validation(at + "/" + field, what + " starts on a message, which takes no '" + field
+                                + "'");
+                    }
+                }
+                if (value.length() > MAX_MESSAGE_NAME) {
+                    throw validation(at + "/message", what + " message name is longer than " + MAX_MESSAGE_NAME
+                            + " characters");
+                }
+                trigger = new com.abada.engine.core.model.StartTriggerMeta(value, null, Map.of());
+            } else {
+                trigger = new com.abada.engine.core.model.StartTriggerMeta(null,
+                        parseSchedule(entry, kind, value, what, at), startVariables(entry, what, at));
+            }
+            if (!seen.add(trigger.fingerprint())) throw validation(at, what + " repeats an earlier trigger");
+            triggers.add(trigger);
+        }
+        return triggers;
+    }
+
+    private static com.abada.engine.core.model.TimerSpec parseSchedule(JsonNode entry, String kind, String value,
+            String what, String at) {
+        String from = present(entry.path("from")) ? entry.path("from").asText("").strip() : null;
+        if (from != null && !"every".equals(kind)) {
+            throw validation(at + "/from", what + " declares 'from', which only 'every' uses");
+        }
+        Integer times = null;
+        if (present(entry.path("times"))) {
+            if ("at".equals(kind)) throw validation(at + "/times", what + " fires once; 'times' has no use there");
+            if (!entry.path("times").isIntegralNumber() || !entry.path("times").canConvertToInt()) {
+                throw validation(at + "/times", what + " 'times' must be a whole number");
+            }
+            times = entry.path("times").asInt();
+        }
+        if ("at".equals(kind) && !com.abada.engine.core.model.TimerSpec.isDate(value)) {
+            throw validation(at + "/at", what + " 'at' must be a date such as 2027-01-25T09:00:00+01:00; no"
+                    + " variable exists before the process starts");
+        }
+        return checked(new com.abada.engine.core.model.TimerSpec(
+                com.abada.engine.core.model.TimerSpec.Kind.valueOf(kind.toUpperCase(Locale.ROOT)), value,
+                timezone(entry), from, times), what, at + "/" + kind);
+    }
+
+    private static Map<String, Object> startVariables(JsonNode entry, String what, String at) {
+        JsonNode declared = entry.path("variables");
+        if (!present(declared)) return Map.of();
+        if (!declared.isObject()) {
+            throw validation(at + "/variables", what + " variables must map names to values");
+        }
+        Map<String, Object> values = new LinkedHashMap<>();
+        for (var variable : declared.properties()) {
+            if (!VARIABLE.matcher(variable.getKey()).matches()) {
+                throw validation(at + "/variables", what + " '" + variable.getKey() + "' is not a variable name");
+            }
+            if (!variable.getValue().isValueNode() || variable.getValue().isNull()) {
+                throw validation(at + "/variables", what + " variable '" + variable.getKey()
+                        + "' must be a text, a number or true/false");
+            }
+            values.put(variable.getKey(), scalar(variable.getValue()));
+        }
+        return Collections.unmodifiableMap(values);
+    }
+
+    /**
+     * {@code message-send}: the {@code message} name, an optional {@code correlation_key} expression,
+     * {@code variables} (receiver variable to expression) and {@code expires_after}.
+     */
+    private static com.abada.engine.core.model.MessageSendMeta parseMessageSend(JsonNode node, String nodeId,
+            String nodeName) {
+        String owner = "message-send node '" + nodeId + "'";
+        if (!node.hasNonNull("next")) throw validation("next", owner + " requires 'next'");
+        String message = node.path("message").asText("").strip();
+        if (message.isEmpty()) throw validation("message", owner + " requires a non-empty 'message' name");
+        if (message.length() > MAX_MESSAGE_NAME) {
+            throw validation("message", owner + " message name is longer than " + MAX_MESSAGE_NAME + " characters");
+        }
+        String key = null;
+        if (present(node.path("correlation_key"))) {
+            key = expression(node.path("correlation_key"), owner + " correlation_key", "correlation_key");
+        }
+        Map<String, String> variables = new LinkedHashMap<>();
+        JsonNode declared = node.path("variables");
+        if (present(declared)) {
+            if (!declared.isObject()) {
+                throw validation("variables", owner + " variables must map receiver variables to expressions");
+            }
+            for (var variable : declared.properties()) {
+                String at = "variables/" + variable.getKey();
+                if (!VARIABLE.matcher(variable.getKey()).matches()) {
+                    throw validation(at, owner + " '" + variable.getKey() + "' is not a variable name");
+                }
+                variables.put(variable.getKey(), expression(variable.getValue(), owner + " variable '"
+                        + variable.getKey() + "'", at));
+            }
+        }
+        Duration expires = com.abada.engine.core.model.MessageSendMeta.DEFAULT_EXPIRY;
+        if (present(node.path("expires_after"))) {
+            try {
+                expires = Duration.parse(node.path("expires_after").asText(""));
+            } catch (java.time.format.DateTimeParseException exception) {
+                throw validation("expires_after", owner + " expires_after must be an ISO-8601 duration such as P1D");
+            }
+            if (expires.compareTo(com.abada.engine.core.model.MessageSendMeta.MIN_EXPIRY) < 0
+                    || expires.compareTo(com.abada.engine.core.model.MessageSendMeta.MAX_EXPIRY) > 0) {
+                throw validation("expires_after", owner + " expires_after must be between PT1M and P365D");
+            }
+        }
+        return new com.abada.engine.core.model.MessageSendMeta(nodeId, nodeName, message, key,
+                Collections.unmodifiableMap(variables), expires);
+    }
+
+    private static String expression(JsonNode value, String what, String at) {
+        String source = value.isTextual() ? value.asText() : value.toString();
+        try {
+            com.abada.engine.expression.WorkflowExpressions.compile(source);
+        } catch (com.abada.engine.expression.ExpressionCompileException exception) {
+            throw validation(at, what + " is not a valid expression: " + exception.getMessage());
+        }
+        return source;
     }
 
     private static BpmnValidationIssue entityIssue(String path, String message) {

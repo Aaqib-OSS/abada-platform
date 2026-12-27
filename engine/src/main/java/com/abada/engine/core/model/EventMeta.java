@@ -9,11 +9,22 @@ import java.io.Serializable;
  * @param name The name of the event.
  * @param type The type of the event (e.g., MESSAGE, SIGNAL, TIMER).
  * @param definitionRef The specific reference for the event, such as a message name or signal name.
+ * @param timer When a TIMER event fires; null for the other types.
  */
 public record EventMeta(String id,
                         String name,
                         EventType type,
-                        String definitionRef) implements Serializable {
+                        String definitionRef,
+                        TimerSpec timer) implements Serializable {
+
+    /** An event whose timer, if it is one, is a duration. */
+    public EventMeta(String id, String name, EventType type, String definitionRef) {
+        this(id, name, type, definitionRef, type == EventType.TIMER ? TimerSpec.duration(definitionRef) : null);
+    }
+
+    public static EventMeta timer(String id, String name, TimerSpec timer) {
+        return new EventMeta(id, name, EventType.TIMER, timer.value(), timer);
+    }
 
     public enum EventType {
         MESSAGE,

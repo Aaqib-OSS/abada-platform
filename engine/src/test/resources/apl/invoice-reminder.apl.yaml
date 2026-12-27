@@ -1,0 +1,42 @@
+version: abada.io/v1
+metadata:
+  name: Invoice Reminder
+  description: Starts on a schedule, then waits for dates
+flow:
+  entry: planned
+  nodes:
+    - id: planned
+      type: webhook
+      triggers:
+        - cron: 0 8 * * MON-FRI
+          timezone: Europe/Paris
+          variables:
+            origin: weekday
+        - every: PT2H
+          from: "2027-01-04T06:00:00Z"
+          times: 3
+          variables:
+            origin: interval
+            due_date: "2020-01-01"
+      next: untilDue
+    - id: untilDue
+      type: timer
+      description: Wait for the due date
+      at: ${due_date}
+      timezone: Europe/Paris
+      next: firstOf
+    - id: firstOf
+      type: event-gateway
+      description: Paid or next working morning
+      events:
+        - type: message-catch
+          description: Paid
+          message: invoice.paid
+          next: done
+        - type: timer
+          description: Next working morning
+          cron: 0 9 * * MON-FRI
+          timezone: Europe/Paris
+          next: done
+    - id: done
+      type: end
