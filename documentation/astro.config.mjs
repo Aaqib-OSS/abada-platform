@@ -20,6 +20,17 @@ export default defineConfig({
     starlight({
       title: 'Abada Platform',
       description: 'The self-hosted runtime for governed AI-driven business processes: APL, Studio, the Agent Worker and Insight on a PostgreSQL-authoritative engine.',
+      defaultLocale: 'root',
+      locales: {
+        root: {
+          label: 'English',
+          lang: 'en',
+        },
+        fr: {
+          label: 'Français',
+          lang: 'fr',
+        },
+      },
       favicon: '/favicon.svg',
       logo: {
         light: './src/assets/abada-mark-deep.svg',
@@ -56,8 +67,9 @@ export default defineConfig({
         },
         {
           label: 'Get started',
+          translations: { fr: 'Démarrer' },
           items: [
-            { label: 'Quickstart', slug: 'user/quickstart' },
+            { label: 'Quickstart', translations: { fr: 'Démarrage rapide' }, slug: 'user/quickstart' },
             { label: 'Tutorial: a reviewed AI reply', slug: 'user/first-workflow' },
             { label: 'Tutorial: an agent that acts', slug: 'user/tutorial-agent-that-acts' },
           ],
