@@ -1381,6 +1381,7 @@ validation path. Failures abort the deployment transaction.
 | --- | --- | --- |
 | `ABADA-BPMN-XML-001` | XML security / input limits | > 10 MiB deployment; insecure XML |
 | `ABADA-BPMN-EXTENSION-001` | unsupported extension | unknown `abada:*` element; unsupported `camunda:*` directive (severity depends on `strict`); disabled compatibility profile; `businessRuleTask` **without** `abada:decisionTable`; decision-table violations (§6.3) |
+| `ABADA-BPMN-ELEMENT-001` | element or structure the engine would otherwise ignore | implicit split, condition outside an exclusive or inclusive gateway, several processes or start events, standard loop, compensation, unknown process element (deployment only; see [bpmn-support.md](bpmn-support.md#refused-at-deployment)) |
 | `ABADA-BPMN-PROFILE-001` | unknown compatibility profile | unrecognized profile name |
 | `ABADA-BPMN-ASSIGNMENT-001..004` | assignment conflicts | conflicting/invalid assignee, candidate user/group |
 | `ABADA-BPMN-MIGRATION-001` | uncertain migration | explicit migration when semantics cannot be preserved |
@@ -1569,8 +1570,10 @@ as part of `npm run build` in `studio/`): the kitchen-sink document
 hand-authored APL fixture (`engine/src/test/resources/apl/kitchen-sink.apl.yaml`)
 compiles to BPMN and transpiles back losslessly (entry, node ids, types and
 routing), and the legacy BPMN fixture transpiles to APL with the same shape
-(event gateway children inline, `camunda:class` delegate as a script node,
-inclusive C/D routes, external `kitchen-sink-topic` task).
+(event gateway children inline, inclusive C/D routes, external
+`kitchen-sink-topic` task). Its `camunda:class` delegate has no APL equivalent:
+the check first proves that the import refuses it by name, then imports the
+fixture with that step as an external task.
 
 Ad-hoc verification of another document requires a Studio install
 (`cd studio && npm ci`). The script must live **inside `studio/`** so the
