@@ -63,6 +63,14 @@ public final class BpmnImportRules {
                 refuse(issues, element, "is a compensation activity, which is not supported",
                         "Model the undo step as an ordinary step after a gateway.");
             }
+            if (is(element, "eventDefinitionRef")) {
+                refuse(issues, (Element) element.getParentNode(), "refers to an event definition declared elsewhere",
+                        "Write the message or timer definition inside the event.");
+            }
+            if (Set.of("true", "1").contains(element.getAttribute("parallelMultiple"))) {
+                refuse(issues, element, "waits for all of its definitions, which is not supported",
+                        "Wait for each one in a branch of a parallel gateway.");
+            }
             checkVendorDirectives(element, issues);
         }
         return List.copyOf(issues);

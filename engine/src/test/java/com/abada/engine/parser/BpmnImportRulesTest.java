@@ -68,6 +68,14 @@ class BpmnImportRulesTest {
     }
 
     @Test
+    void refusesEventDefinitionsItWouldNotRead() {
+        assertRefused(check(task("intermediateCatchEvent", "", "<eventDefinitionRef>shared</eventDefinitionRef>"),
+                TO_TASK + TO_END), "task", "declared elsewhere");
+        assertRefused(check(task("intermediateCatchEvent", "parallelMultiple=\"true\"", ""), TO_TASK + TO_END),
+                "task", "all of its definitions");
+    }
+
+    @Test
     void refusesSeveralStartEvents() {
         assertRefused(check("<startEvent id=\"second\"/>" + task("userTask", "", ""), TO_TASK + TO_END),
                 "second", "start event");

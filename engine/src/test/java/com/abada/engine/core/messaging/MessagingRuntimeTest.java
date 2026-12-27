@@ -102,6 +102,28 @@ class MessagingRuntimeTest {
     }
 
     @Test
+    void bpmnDiagramsExchangeMessagesAndStartOnASchedule() throws Exception {
+        deploySource(Files.readString(Path.of("src/test/resources/bpmn/order-warehouse-messages.bpmn")));
+        deploySource(Files.readString(Path.of("src/test/resources/bpmn/order-shop-messages.bpmn")));
+        ProcessInstance shop = engine.startProcess(PROJECT, "order-shop-bpmn", "alice",
+                Map.of("correlationKey", "O-9", "quantity", 4));
+        assertThat(dispatcher.deliverDue(Instant.now(), 50)).isEqualTo(1);
+        ProcessInstance warehouse = engine.getProcessInstanceById(instancesOf("order-warehouse-bpmn").getFirst());
+        assertThat(warehouse.isCompleted()).as("its end event sends the answer").isTrue();
+        assertThat(((Number) warehouse.getVariable("quantity")).intValue()).isEqualTo(4);
+        dispatcher.deliverDue(Instant.now(), 50);
+        assertThat(engine.getProcessInstanceById(shop.getId()).isCompleted()).isTrue();
+
+        deploySource(Files.readString(Path.of("src/test/resources/bpmn/scheduled-start.bpmn")));
+        assertThat(triggers.list(PROJECT)).filteredOn(row -> row.getProcessKey().equals("scheduled-bpmn")).hasSize(3);
+        assertThat(poller.startDue(Instant.parse("2027-01-04T06:00:30Z"))).isPositive();
+        ProcessInstance planned = engine.getProcessInstanceById(instancesOf("scheduled-bpmn").getFirst());
+        // No due_date was given: the wait stops with an incident instead of firing at a wrong time.
+        assertThat(incidents.findAll()).filteredOn(row -> row.getProcessInstanceId().equals(planned.getId()))
+                .singleElement().satisfies(row -> assertThat(row.getType()).hasToString("INVALID_TIMER"));
+    }
+
+    @Test
     void aMessageWithoutAReceiverWaitsAndReachesOneThatComesLater() throws Exception {
         deploy("order-shop");
         ProcessInstance shop = engine.startProcess(PROJECT, "order_shop", "alice", Map.of("order_id", "O-2", "items", 1));
