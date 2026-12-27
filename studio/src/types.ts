@@ -1,9 +1,9 @@
-import type { APLAgentNode, Delegates, VariableDeclaration } from './lib/apl/types.generated';
+import type { APLAgentNode, Delegates, StartTrigger1, VariableDeclaration } from './lib/apl/types.generated';
 
 /** One process an agent may delegate to (`delegates`, E20b). */
 export type AgentDelegate = Delegates[number];
 
-export type NodeType = 'agent' | 'human' | 'dmn' | 'gateway' | 'event' | 'engine-task' | 'script' | 'call-process' | 'entity-attach' | 'entity-create';
+export type NodeType = 'agent' | 'human' | 'dmn' | 'gateway' | 'event' | 'engine-task' | 'script' | 'call-process' | 'entity-attach' | 'entity-create' | 'message-send';
 
 export type EventSubtype = 'start' | 'end' | 'timer' | 'message' | 'signal';
 export type GatewaySubtype = 'exclusive' | 'parallel' | 'inclusive' | 'event';
@@ -219,8 +219,26 @@ export interface EntityCreateConfig {
 }
 
 export interface CatchEventConfig {
-  /** Message name (`message-catch`), ISO-8601 duration (`timer`) or signal name (`signal`). */
+  /** Message name (`message-catch`), signal name (`signal`), or what a `timer` waits for (see `timer`). */
   definitionRef: string;
+  /** How a timer's `definitionRef` reads: an ISO-8601 duration when absent, a date or a cron expression. */
+  timer?: 'at' | 'cron';
+  /** Time zone of a date without an offset and of a cron expression; UTC when absent. */
+  timezone?: string;
+}
+
+/** Something that starts the process without a person (`triggers` of the start step). */
+export type StartTrigger = StartTrigger1;
+
+/** Sends a message to another process of the project, which starts on it or waits for it. */
+export interface MessageSendConfig {
+  message: string;
+  /** Expression giving the key the receiving instance waits with. */
+  correlationKey?: string;
+  /** Receiver variable to expression. */
+  variables?: Record<string, string>;
+  /** ISO-8601 duration the message waits for a receiver; the engine's default when absent. */
+  expiresAfter?: string;
 }
 
 export interface WorkflowNode {
@@ -241,6 +259,9 @@ export interface WorkflowNode {
   entityAttachConfig?: EntityAttachConfig;
   entityCreateConfig?: EntityCreateConfig;
   catchEventConfig?: CatchEventConfig;
+  messageSendConfig?: MessageSendConfig;
+  /** What starts the process besides a person (start event only). */
+  startTriggers?: StartTrigger[];
   /** Bound of the loop whose back-edges return to this step (APL `loop`). */
   loop?: LoopConfig;
   /**

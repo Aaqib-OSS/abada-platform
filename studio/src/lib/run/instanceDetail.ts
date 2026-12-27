@@ -222,6 +222,9 @@ export const EVENT_META: Record<string, { label: string; tone: AuditTone }> = {
   ENTITY_CHANGE_REJECTED: { label: 'Entity change rejected', tone: 'failure' },
   ENTITY_CHANGE_ABANDONED: { label: 'Entity change not applied', tone: 'warning' },
   EVENT_CORRELATED: { label: 'Event correlated', tone: 'warning' },
+  MESSAGE_SENT: { label: 'Message sent', tone: 'info' },
+  MESSAGE_DELIVERED: { label: 'Message delivered', tone: 'success' },
+  MESSAGE_EXPIRED: { label: 'Message not received, expired', tone: 'failure' },
   DECISION_TABLE_APPLIED: { label: 'Decision table applied', tone: 'success' },
   TASK_CREATED: { label: 'Task created', tone: 'warning' },
   TASK_ASSIGNED: { label: 'Task assigned', tone: 'warning' },
@@ -386,4 +389,14 @@ export function buildExecutionTrace(
     variables: variables ? unwrapVariable(variables) : null,
     jobs,
   };
+}
+
+/** What a MESSAGE_* event of a `message-send` step says: its key, who received it, or why nobody did. */
+export function messageFact(event: ActivityHistoryDTO): string {
+  const { correlationKey, receiverInstanceIds, started, lastError } = event.details ?? {};
+  if (event.eventType === 'MESSAGE_DELIVERED' && Array.isArray(receiverInstanceIds)) {
+    return `${started ? 'started' : 'resumed'} ${receiverInstanceIds.join(', ')}`;
+  }
+  if (event.eventType === 'MESSAGE_EXPIRED') return typeof lastError === 'string' ? lastError : 'nothing was waiting for it';
+  return typeof correlationKey === 'string' ? correlationKey : 'without a key';
 }

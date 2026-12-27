@@ -9,7 +9,7 @@ import { NODE_ACCENT, eventAccent } from './nodeStyle';
  */
 export type NodeKind =
   | 'start' | 'end' | 'message' | 'timer' | 'signal'
-  | 'agent' | 'human-input' | 'engine-task' | 'script' | 'entity-attach' | 'entity-create'
+  | 'agent' | 'human-input' | 'engine-task' | 'script' | 'entity-attach' | 'entity-create' | 'message-send'
   | 'decision-table' | 'exclusive' | 'parallel' | 'inclusive' | 'event-gateway'
   | 'call-process' | 'for-each';
 
@@ -32,14 +32,16 @@ export interface NodeKindSpec {
 
 export const NODE_KINDS: readonly NodeKindSpec[] = [
   { kind: 'start', type: 'event', subtype: 'start', label: 'Start', group: 'Events', aplType: 'webhook',
-    description: 'Where an instance begins, when the process is started', keywords: 'webhook trigger begin entry' },
+    description: 'Where an instance begins: by hand, on a message or on a schedule',
+    keywords: 'webhook trigger begin entry schedule cron' },
   { kind: 'end', type: 'event', subtype: 'end', label: 'End', group: 'Events', aplType: 'end',
     description: 'Where a path finishes', keywords: 'finish complete terminate stop' },
   { kind: 'message', type: 'event', subtype: 'message', label: 'Wait for a message', group: 'Events',
     aplType: 'message-catch', description: 'Pauses until a message with this name is correlated',
     keywords: 'message catch correlate receive' },
   { kind: 'timer', type: 'event', subtype: 'timer', label: 'Wait for a time', group: 'Events', aplType: 'timer',
-    description: 'Pauses for a duration, then continues', keywords: 'timer delay duration sleep wait' },
+    description: 'Pauses for a duration or until a date, then continues',
+    keywords: 'timer delay duration sleep wait date cron schedule' },
   { kind: 'signal', type: 'event', subtype: 'signal', label: 'Wait for a signal', group: 'Events', aplType: 'signal',
     description: 'Pauses until a broadcast signal arrives', keywords: 'signal broadcast catch' },
   { kind: 'agent', type: 'agent', label: 'Agent', group: 'Work', aplType: 'agent',
@@ -54,6 +56,8 @@ export const NODE_KINDS: readonly NodeKindSpec[] = [
     description: 'Reads a sealed entity by its key and pins the version it read', keywords: 'business entity record read load pin version' },
   { kind: 'entity-create', type: 'entity-create', label: 'Create entity', group: 'Work', aplType: 'entity-create',
     description: 'Signs a new entity now, so the next steps can link it', keywords: 'business entity record new seal sign link' },
+  { kind: 'message-send', type: 'message-send', label: 'Send a message', group: 'Work', aplType: 'message-send',
+    description: 'Starts another process, or resumes one waiting for this message', keywords: 'message send throw notify event publish' },
   { kind: 'decision-table', type: 'dmn', label: 'Decision table', group: 'Decisions & routing',
     aplType: 'decision-table', description: 'Deterministic rules decide outputs from inputs',
     keywords: 'dmn rules policy decision table' },
@@ -111,7 +115,7 @@ export const isNodeKind = (value: string): value is NodeKind => BY_KIND.has(valu
 const DEFAULT_TITLE: Record<NodeKind, string> = {
   start: 'Start', end: 'End', message: 'Wait for message', timer: 'Wait', signal: 'Wait for signal',
   agent: 'Agent', 'human-input': 'Review', 'engine-task': 'Engine task', script: 'Script',
-  'entity-attach': 'Attach entity', 'entity-create': 'Create entity',
+  'entity-attach': 'Attach entity', 'entity-create': 'Create entity', 'message-send': 'Send message',
   'decision-table': 'Decision', exclusive: 'Decide', parallel: 'In parallel', inclusive: 'Any of',
   'event-gateway': 'First event', 'call-process': 'Call process', 'for-each': 'For each',
 };
@@ -154,6 +158,9 @@ export function createNode(kind: NodeKind, id: string, position: { x: number; y:
       break;
     case 'entity-create':
       node.entityCreateConfig = { entityType: '', resultVariable: '' };
+      break;
+    case 'message-send':
+      node.messageSendConfig = { message: '' };
       break;
     case 'decision-table':
       node.dmnConfig = {

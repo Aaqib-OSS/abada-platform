@@ -18,9 +18,9 @@ import { AgentEditorDialog } from '@/components/inspector/AgentEditorDialog';
 import { AgentEditor } from '@/components/inspector/AgentEditor';
 import { HumanEditor } from '@/components/inspector/HumanEditor';
 import { DecisionTableEditor } from '@/components/inspector/DecisionTableEditor';
-import { CallProcessNodeEditor, EngineTaskEditor, EntityAttachEditor, EntityCreateEditor, ScriptEditor } from '@/components/inspector/WorkEditors';
+import { CallProcessNodeEditor, EngineTaskEditor, EntityAttachEditor, EntityCreateEditor, MessageSendEditor, ScriptEditor } from '@/components/inspector/WorkEditors';
 import { ProcessEditor } from '@/components/inspector/ProcessEditor';
-import { CatchEventEditor, EventGatewayEditor, GatewayEditor, PlainEventEditor } from '@/components/inspector/FlowEditors';
+import { CatchEventEditor, EventGatewayEditor, GatewayEditor, PlainEventEditor, StartEventEditor } from '@/components/inspector/FlowEditors';
 
 interface PropertiesInspectorProps {
   selectedNode: WorkflowNode | null;
@@ -46,7 +46,7 @@ interface PropertiesInspectorProps {
 
 /** The editor for each kind of node; every one reads the same props. */
 const EDITORS: Record<ReturnType<typeof kindOf>, React.FC<NodeEditorProps>> = {
-  start: PlainEventEditor,
+  start: StartEventEditor,
   end: PlainEventEditor,
   message: CatchEventEditor,
   timer: CatchEventEditor,
@@ -57,6 +57,7 @@ const EDITORS: Record<ReturnType<typeof kindOf>, React.FC<NodeEditorProps>> = {
   script: ScriptEditor,
   'entity-attach': EntityAttachEditor,
   'entity-create': EntityCreateEditor,
+  'message-send': MessageSendEditor,
   'decision-table': DecisionTableEditor,
   exclusive: GatewayEditor,
   parallel: GatewayEditor,

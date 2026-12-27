@@ -1,25 +1,21 @@
 import React from 'react';
 import { Trash2 } from 'lucide-react';
-import type { WorkflowNode } from '@/types';
+import type { CatchEventConfig, StartTrigger, WorkflowNode } from '@/types';
 import { gatewayBranches, setBranchCondition, setBranchElse } from '@/lib/apl/gatewayRules';
 import { issuesAt } from '@/lib/apl/issues';
 import { kindSpec, type NodeKind } from '@/features/designer/nodes/nodeCatalog';
 import { NodeGlyph } from '@/features/designer/nodes/shapes';
 import { GatewayBranchesEditor } from './GatewayBranchesEditor';
-import { Field, Note, Section } from './InspectorKit';
+import { Field, Note, NumberInput, Section } from './InspectorKit';
 import { INPUT, MONO_INPUT } from './fieldStyles';
 import type { NodeEditorProps } from './nodeEditor';
 
 type CatchKind = 'message' | 'timer' | 'signal';
 
-const CATCH: Record<CatchKind, { label: string; apl: string; placeholder: string; help: string }> = {
+const CATCH: Record<Exclude<CatchKind, 'timer'>, { label: string; apl: string; placeholder: string; help: string }> = {
   message: {
     label: 'Message name', apl: 'message', placeholder: 'PaymentReceived',
     help: 'The instance waits on a durable subscription until a message with this name is correlated against its correlationKey.',
-  },
-  timer: {
-    label: 'Wait for (ISO-8601 duration)', apl: 'duration', placeholder: 'PT1H',
-    help: 'For example PT15M, PT1H or P2D. The durable job scheduler resumes the instance when it elapses.',
   },
   signal: {
     label: 'Signal name', apl: 'signal', placeholder: 'MarketClosed',
@@ -27,18 +23,155 @@ const CATCH: Record<CatchKind, { label: string; apl: string; placeholder: string
   },
 };
 
-/** Start and end events have nothing to configure beyond their name; say so instead of an empty panel. */
-export const PlainEventEditor: React.FC<NodeEditorProps> = ({ node }) => (
-  <Note>
-    {node.subtype === 'start'
-      ? 'A process starts here when it is started through the API or Studio. Its variables are the start payload.'
-      : 'A path finishes here. The instance completes when every path has finished.'}
-  </Note>
+/** An end event has nothing to configure beyond its name; say so instead of an empty panel. */
+export const PlainEventEditor: React.FC<NodeEditorProps> = () => (
+  <Note>A path finishes here. The instance completes when every path has finished.</Note>
 );
+
+type TriggerKind = 'message' | 'every' | 'cron' | 'at';
+
+const TRIGGER: Record<TriggerKind, { label: string; field: string; placeholder: string; initial: string }> = {
+  message: { label: 'On a message', field: 'Message name', placeholder: 'order.placed', initial: '' },
+  every: { label: 'Every', field: 'Interval (ISO-8601 duration)', placeholder: 'PT1H', initial: 'P1D' },
+  cron: { label: 'On a calendar (cron)', field: 'Minute, hour, day, month, weekday', placeholder: '0 8 * * MON-FRI', initial: '0 8 * * MON-FRI' },
+  at: { label: 'Once, at a date', field: 'Date and time', placeholder: '2027-01-25T09:00', initial: '' },
+};
+
+const triggerKind = (trigger: StartTrigger): TriggerKind =>
+  (['every', 'cron', 'at'] as const).find((kind) => trigger[kind] !== undefined) ?? 'message';
+
+const TimezoneInput: React.FC<{ label: string; value?: string; onChange: (value: string | undefined) => void }> = ({ label, value, onChange }) => (
+  <input aria-label={label} list="abada-timezones" value={value ?? ''} placeholder="UTC" className={MONO_INPUT}
+    onChange={(e) => onChange(e.target.value.trim() || undefined)} />
+);
+
+const Timezones: React.FC = () => (
+  <datalist id="abada-timezones">
+    {Intl.supportedValuesOf('timeZone').map((zone) => <option key={zone} value={zone} />)}
+  </datalist>
+);
+
+/** What starts the process: always a person or the API, and any message or schedule declared here. */
+export const StartEventEditor: React.FC<NodeEditorProps> = ({ node, issues, update }) => {
+  const triggers = node.startTriggers ?? [];
+  const save = (next: StartTrigger[]) => update({ ...node, startTriggers: next.length ? next : undefined });
+  const set = (index: number, trigger: StartTrigger) => save(triggers.map((old, i) => (i === index ? trigger : old)));
+  return (
+    <Section id="triggers" title="Automatic starts" issues={issuesAt(issues, 'triggers')}
+      summary="The process can always be started by hand or through the API. Add what else starts it.">
+      {triggers.map((trigger, index) => {
+        const kind = triggerKind(trigger);
+        const spec = TRIGGER[kind];
+        const of = `of start ${index + 1}`;
+        return (
+          <div key={index} className="space-y-2 rounded-xl border border-hairline bg-charcoal p-3">
+            <div className="flex items-center gap-2">
+              <NodeGlyph kind={kind === 'message' ? 'message' : 'timer'} size={20} />
+              <select aria-label={`Kind ${of}`} value={kind} className={INPUT}
+                onChange={(e) => {
+                  const next = e.target.value as TriggerKind;
+                  const { timezone, variables } = trigger;
+                  set(index, next === 'message' ? { message: '' }
+                    : { [next]: TRIGGER[next].initial, ...(timezone ? { timezone } : {}), ...(variables ? { variables } : {}) });
+                }}>
+                {(Object.keys(TRIGGER) as TriggerKind[]).map((key) => <option key={key} value={key}>{TRIGGER[key].label}</option>)}
+              </select>
+              <button type="button" aria-label={`Remove start ${index + 1}`} title="Remove this automatic start"
+                onClick={() => save(triggers.filter((_, i) => i !== index))}
+                className="shrink-0 rounded-lg border border-desert-rose/30 p-1.5 text-desert-rose transition-colors hover:bg-desert-rose/15">
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            </div>
+            <Field label={spec.field} apl={kind}>
+              <input aria-label={`${spec.field} ${of}`} value={trigger[kind] ?? ''} placeholder={spec.placeholder}
+                className={MONO_INPUT} onChange={(e) => set(index, { ...trigger, [kind]: e.target.value })} />
+            </Field>
+            {kind === 'every' && (
+              <Field label="First start" apl="from" help="One interval after deployment when left empty.">
+                <input aria-label={`First start ${of}`} value={trigger.from ?? ''} placeholder="2027-01-25T06:00" className={MONO_INPUT}
+                  onChange={(e) => set(index, { ...trigger, from: e.target.value || undefined })} />
+              </Field>
+            )}
+            {kind !== 'message' && (
+              <Field label="Time zone" apl="timezone">
+                <TimezoneInput label={`Time zone ${of}`} value={trigger.timezone}
+                  onChange={(timezone) => set(index, { ...trigger, timezone })} />
+              </Field>
+            )}
+            {(kind === 'every' || kind === 'cron') && (
+              <Field label="Number of starts" apl="times">
+                <NumberInput label={`Number of starts ${of}`} min={1} placeholder="no limit" value={trigger.times}
+                  onChange={(times) => set(index, { ...trigger, times })} />
+              </Field>
+            )}
+            {trigger.variables && (
+              <p className="text-[10px] text-sand">Starts with fixed variables: <span className="font-mono">{Object.keys(trigger.variables).join(', ')}</span>. Edit them in the APL source.</p>
+            )}
+          </div>
+        );
+      })}
+      <Timezones />
+      <div className="flex gap-2">
+        {(['message', 'every'] as const).map((kind) => (
+          <button key={kind} type="button" onClick={() => save([...triggers, { [kind]: TRIGGER[kind].initial }])}
+            className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-hairline bg-charcoal py-1.5 text-[11px] font-semibold text-linen transition-colors hover:border-saffron">
+            <NodeGlyph kind={kind === 'message' ? 'message' : 'timer'} size={16} /> {kind === 'message' ? 'On a message' : 'On a schedule'}
+          </button>
+        ))}
+      </div>
+    </Section>
+  );
+};
+
+const TIMER_MODES = {
+  duration: { label: 'For a duration', placeholder: 'PT1H', help: 'ISO-8601, for example PT15M, PT1H or P2D.' },
+  at: { label: 'Until a date', placeholder: '${due_date}', help: 'A date such as 2027-01-25T09:00, or an expression that gives one. A date already past continues at once.' },
+  cron: { label: 'Until the next calendar match', placeholder: '0 9 * * MON-FRI', help: 'Minute, hour, day, month, weekday. This example continues on the next working day at 9:00.' },
+} as const;
+
+/** What a timer waits for: a duration, a date or the next match of a cron expression. */
+const TimerFields: React.FC<{ config?: CatchEventConfig; of?: string; onChange: (config: CatchEventConfig) => void;
+  issues?: React.ComponentProps<typeof Field>['issues'] }> = ({ config, of = '', onChange, issues }) => {
+  const mode = config?.timer ?? 'duration';
+  const spec = TIMER_MODES[mode];
+  const value = config?.definitionRef ?? '';
+  return (
+    <>
+      <select aria-label={`Timer kind${of}`} value={mode} className={INPUT}
+        onChange={(e) => {
+          const next = e.target.value as keyof typeof TIMER_MODES;
+          onChange(next === 'duration' ? { definitionRef: 'PT1H' }
+            : { definitionRef: next === 'cron' ? '0 9 * * MON-FRI' : '', timer: next, ...(config?.timezone ? { timezone: config.timezone } : {}) });
+        }}>
+        {(Object.keys(TIMER_MODES) as (keyof typeof TIMER_MODES)[]).map((key) => <option key={key} value={key}>{TIMER_MODES[key].label}</option>)}
+      </select>
+      <Field label="Wait" apl={mode} help={spec.help} issues={issues}>
+        <input aria-label={`Wait${of}`} value={value} placeholder={spec.placeholder} className={MONO_INPUT}
+          onChange={(e) => onChange({ ...config, definitionRef: e.target.value })} />
+      </Field>
+      {mode !== 'duration' && (
+        <Field label="Time zone" apl="timezone">
+          <TimezoneInput label={`Time zone${of}`} value={config?.timezone}
+            onChange={(timezone) => onChange({ definitionRef: value, timer: mode, ...(timezone ? { timezone } : {}) })} />
+          <Timezones />
+        </Field>
+      )}
+    </>
+  );
+};
 
 /** A catch event: what it waits for. */
 export const CatchEventEditor: React.FC<NodeEditorProps> = ({ node, issues, update }) => {
   const kind = node.subtype as CatchKind;
+  if (kind === 'timer') {
+    const found = ['duration', 'at', 'cron', 'timezone'].flatMap((key) => issuesAt(issues, key));
+    return (
+      <Section id="wait" title="Waits" issues={found}>
+        <TimerFields config={node.catchEventConfig} issues={found}
+          onChange={(catchEventConfig) => update({ ...node, catchEventConfig })} />
+      </Section>
+    );
+  }
   const spec = CATCH[kind];
   return (
     <Section id="wait" title="Waits for" issues={issuesAt(issues, spec.apl)}>
@@ -150,11 +283,16 @@ export const EventGatewayEditor: React.FC<NodeEditorProps> = ({ node, workflow, 
                 <Trash2 className="h-3.5 w-3.5" />
               </button>
             </div>
+            {kind === 'timer' ? (
+              <TimerFields config={child.catchEventConfig} of={` of ${child.id}`}
+                onChange={(catchEventConfig) => setChild(child.id, { catchEventConfig })} />
+            ) : (
             <Field label={CATCH[kind].label} apl={CATCH[kind].apl}>
               <input aria-label={`${CATCH[kind].label} of ${child.id}`} value={child.catchEventConfig?.definitionRef ?? ''}
                 placeholder={CATCH[kind].placeholder} className={MONO_INPUT}
                 onChange={(e) => setChild(child.id, { catchEventConfig: { definitionRef: e.target.value } })} />
             </Field>
+            )}
             <Field label="Then continue to" apl="next">
               <select aria-label={`Next of ${child.id}`} value={nextOf(child.id) ?? ''} className={INPUT}
                 onChange={(e) => setNext(child.id, e.target.value)}>
@@ -176,8 +314,8 @@ export const EventGatewayEditor: React.FC<NodeEditorProps> = ({ node, workflow, 
       <p className={`rounded-lg border p-2.5 text-[10px] leading-relaxed ${ready >= 2
         ? 'border-sage-green/30 bg-sage-green/10 text-sage-green' : 'border-desert-rose/30 bg-desert-rose/10 text-desert-rose'}`}>
         {ready >= 2
-          ? `Ready: ${ready} events have a name and a next step. The first to fire wins.`
-          : `${ready} of ${children.length} events have a name and a next step; the engine needs at least two.`}
+          ? `Ready: ${ready} events say what they wait for and have a next step. The first to fire wins.`
+          : `${ready} of ${children.length} events say what they wait for and have a next step; the engine needs at least two.`}
       </p>
     </Section>
   );

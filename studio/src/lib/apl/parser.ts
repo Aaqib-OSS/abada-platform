@@ -9,7 +9,7 @@ import {
   APLNode,
   APLValue,
 } from './types';
-import { WorkflowFile, WorkflowNode, WorkflowEdge, DMNConfig } from '@/types';
+import { CatchEventConfig, WorkflowFile, WorkflowNode, WorkflowEdge, DMNConfig } from '@/types';
 import { getDefaultAgentModel } from '@/lib/agentModels';
 import { seedMissingPositions } from '@/lib/layout/seedLayout';
 import { isOutcomeRouteEdge, routeEdges } from './routes';
@@ -203,6 +203,7 @@ export function aplToWorkflow(apl: APLDocument): WorkflowFile {
       case 'webhook':
         wNode.type = 'event';
         wNode.subtype = 'start';
+        if (aplNode.triggers?.length) wNode.startTriggers = aplNode.triggers;
         break;
       case 'end':
         wNode.type = 'event';
@@ -306,6 +307,15 @@ export function aplToWorkflow(apl: APLDocument): WorkflowFile {
           appendTo: aplNode.append_to,
         };
         break;
+      case 'message-send':
+        wNode.type = 'message-send';
+        wNode.messageSendConfig = {
+          message: aplNode.message,
+          correlationKey: aplNode.correlation_key,
+          variables: aplNode.variables as Record<string, string> | undefined,
+          expiresAfter: aplNode.expires_after,
+        };
+        break;
       case 'approval-gate':
     case 'human-input':
         wNode.type = 'human';
@@ -352,7 +362,7 @@ export function aplToWorkflow(apl: APLDocument): WorkflowFile {
       case 'timer':
         wNode.type = 'event';
         wNode.subtype = 'timer';
-        wNode.catchEventConfig = { definitionRef: aplNode.duration };
+        wNode.catchEventConfig = timerConfig(aplNode);
         break;
       case 'signal':
         wNode.type = 'event';
@@ -428,9 +438,8 @@ export function aplToWorkflow(apl: APLDocument): WorkflowFile {
           description: child.description || '',
           x: 0,
           y: 0,
-          catchEventConfig: {
-            definitionRef: child.message || child.duration || child.signal || '',
-          },
+          catchEventConfig: child.type === 'timer' ? timerConfig(child)
+            : { definitionRef: child.message || child.signal || '' },
         });
         edges.push({ id: `e_${aplNode.id}_${childId}`, source: aplNode.id, target: childId });
         edges.push({ id: `e_${childId}_${child.next}`, source: childId, target: child.next });
@@ -484,6 +493,20 @@ export function aplToWorkflow(apl: APLDocument): WorkflowFile {
   };
 }
 
+/** What a timer waits for: exactly one of `duration`, `at` and `cron`. */
+function timerConfig(timer: { duration?: string; at?: string; cron?: string; timezone?: string }): CatchEventConfig {
+  const zone = timer.timezone ? { timezone: timer.timezone } : {};
+  if (timer.at) return { definitionRef: timer.at, timer: 'at', ...zone };
+  if (timer.cron) return { definitionRef: timer.cron, timer: 'cron', ...zone };
+  return { definitionRef: timer.duration || '' };
+}
+
+function timerFields(config: CatchEventConfig | undefined) {
+  const value = config?.definitionRef || '';
+  if (!config?.timer) return { duration: value };
+  return { [config.timer]: value, timezone: config.timezone || undefined };
+}
+
 /**
  * Converts internal React Flow WorkflowFile model into an APLDocument.
  */
@@ -521,6 +544,7 @@ export function workflowToAPL(wf: WorkflowFile): APLDocument {
         aplNodes.push({
           ...baseNode,
           type: 'webhook',
+          triggers: node.startTriggers?.length ? node.startTriggers : undefined,
           next: getNextNode(node.id, node.type),
         } as APLNode);
       } else if (node.subtype === 'message' || node.subtype === 'timer' || node.subtype === 'signal') {
@@ -529,7 +553,7 @@ export function workflowToAPL(wf: WorkflowFile): APLDocument {
           node.subtype === 'message'
             ? { ...baseNode, type: 'message-catch', message: ref, next: getNextNode(node.id, node.type) }
             : node.subtype === 'timer'
-              ? { ...baseNode, type: 'timer', duration: ref, next: getNextNode(node.id, node.type) }
+              ? { ...baseNode, type: 'timer', ...timerFields(node.catchEventConfig), next: getNextNode(node.id, node.type) }
               : { ...baseNode, type: 'signal', signal: ref, next: getNextNode(node.id, node.type) }
         );
       } else {
@@ -611,7 +635,7 @@ export function workflowToAPL(wf: WorkflowFile): APLDocument {
                 return { type: 'message-catch', name, description: childNode.description || undefined, message: ref, next };
               }
               if (childNode.subtype === 'timer') {
-                return { type: 'timer', name, description: childNode.description || undefined, duration: ref, next };
+                return { type: 'timer', name, description: childNode.description || undefined, ...timerFields(childNode.catchEventConfig), next };
               }
               if (childNode.subtype === 'signal') {
                 return { type: 'signal', name, description: childNode.description || undefined, signal: ref, next };
@@ -744,6 +768,17 @@ export function workflowToAPL(wf: WorkflowFile): APLDocument {
         mapping: mapping && Object.keys(mapping).length > 0 ? mapping : undefined,
         result_variable: node.entityCreateConfig?.resultVariable ?? '',
         append_to: node.entityCreateConfig?.appendTo || undefined,
+        next: getNextNode(node.id, node.type),
+      } as APLNode);
+    } else if (node.type === 'message-send') {
+      const config = node.messageSendConfig;
+      aplNodes.push({
+        ...baseNode,
+        type: 'message-send',
+        message: config?.message ?? '',
+        correlation_key: config?.correlationKey || undefined,
+        variables: config?.variables && Object.keys(config.variables).length > 0 ? config.variables : undefined,
+        expires_after: config?.expiresAfter || undefined,
         next: getNextNode(node.id, node.type),
       } as APLNode);
     } else if (node.type === 'dmn') {
