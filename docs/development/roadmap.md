@@ -306,6 +306,17 @@ Added on 2026-12-22.
 
 - [x] U0 Requests adapted to each model: `temperature`, `max_tokens` and `response_format` sent only in the form the model accepts, in the agent worker and in the engine's own model client (replay, Insight, connection test); a test per provider. Reason: according to the providers' documentation and public reports, recent Claude and GPT-5 models refuse the parameters Abada sent until then
 
+## Track — Secrets and field encryption (after the 1.3.0 launch)
+
+Full specifications: [`vault-task-specs.md`](vault-task-specs.md). Designed on
+2026-11-14, added on 2026-12-27. No secret outside a vault, in any
+installation, with OpenBao (no home-grown vault). Not implemented and not part
+of 1.3.0.
+
+- [ ] V1 OpenBao vault, required: bundled OpenBao or the customer's Vault/OpenBao; `${secret:<name>}` references resolved late by the worker, never in variables, history, logs or exports; deployment refused when a named secret is missing; automatic masking in logs; AppRole, KV v2, one policy per project and environment, rotation without redeployment, audit correlated with the Abada audit; write-only Studio screen; Shamir and SoftHSM
+- [ ] V2 HSM and external vaults: auto-unseal over PKCS#11 with Nitrokey NetHSM, Utimaco/Thales and Securosys, a guide per HSM; the customer's external vault; dynamic database credentials per task
+- [ ] K1 Transit encryption of sensitive fields (needs V1): `sensitive: true` fields encrypted on write and stored encrypted in the database, history and exports; decryption only for authorised tasks and roles, each audited; key rotation without interrupting running instances
+
 ## Parallel track — design partners
 
 | By end of | Goal |
