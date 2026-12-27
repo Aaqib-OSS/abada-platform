@@ -35,6 +35,8 @@ interface ProjectExplorerProps {
   onActivateWorkflow: (workflow: WorkflowFile) => void;
   onRemoveDocument: (documentId: string) => void;
   onNewWorkflow: () => void;
+  /** The project's processes may have changed under the open editor. */
+  onImported?: () => void;
   refreshKey?: number;
   /** A Git-managed project: files open, and nothing here changes them. */
   readOnly?: boolean;
@@ -113,6 +115,7 @@ export const ProjectExplorer: React.FC<ProjectExplorerProps> = ({
   onActivateWorkflow,
   onRemoveDocument,
   onNewWorkflow,
+  onImported,
   refreshKey = 0,
   readOnly = false,
 }) => {
@@ -969,7 +972,7 @@ export const ProjectExplorer: React.FC<ProjectExplorerProps> = ({
             className="p-1 rounded hover:bg-charcoal text-sand hover:text-linen">
             <Plus className="w-3.5 h-3.5" />
           </button>}
-          <ProjectArchiveControls projectId={projectId} disabled={busy} canImport={!readOnly} onImported={() => void refetch()} />
+          <ProjectArchiveControls projectId={projectId} disabled={busy} canImport={!readOnly} onImported={() => { void refetch(); onImported?.(); }} />
           <button title="Refresh Project Files" disabled={busy}
             onClick={() => void refetch()}
             className="p-1 rounded hover:bg-charcoal text-sand hover:text-linen">

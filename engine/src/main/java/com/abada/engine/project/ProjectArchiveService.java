@@ -192,7 +192,17 @@ public class ProjectArchiveService {
     @Transactional
     public ImportResult importFiles(String projectId, Map<String, byte[]> input, Set<String> inputFolders,
             boolean dryRun) {
-        return apply(projectId, input, inputFolders, dryRun, false, false);
+        return importFiles(projectId, input, inputFolders, dryRun, Set.of());
+    }
+
+    /**
+     * The same import, where the files of {@code replace} take the folder's copy when they
+     * conflict. The caller names each path, so a conflict nobody has seen still refuses the import.
+     */
+    @Transactional
+    public ImportResult importFiles(String projectId, Map<String, byte[]> input, Set<String> inputFolders,
+            boolean dryRun, Set<String> replace) {
+        return apply(projectId, input, inputFolders, dryRun, false, false, replace);
     }
 
     /**
@@ -204,7 +214,7 @@ public class ProjectArchiveService {
     @Transactional
     public ImportResult mirrorFiles(String projectId, Map<String, byte[]> input, Set<String> inputFolders,
             boolean keepStudio) {
-        return apply(projectId, input, inputFolders, false, true, keepStudio);
+        return apply(projectId, input, inputFolders, false, true, keepStudio, Set.of());
     }
 
     /** Where a process document sits in the project folder, or empty when the project has none with this key. */
@@ -216,10 +226,11 @@ public class ProjectArchiveService {
     }
 
     private ImportResult apply(String projectId, Map<String, byte[]> input, Set<String> inputFolders,
-            boolean dryRun, boolean mirror, boolean keepStudio) {
+            boolean dryRun, boolean mirror, boolean keepStudio, Set<String> replace) {
         access.requireEditable(projectId, Role.MAINTAINER);
         Manifest manifest = readManifest(input.get(MANIFEST));
         manifest.mirror = mirror;
+        manifest.replace = replace;
         Snapshot snapshot = snapshot(projectId, true);
 
         List<String> ignored = new ArrayList<>();
@@ -292,7 +303,7 @@ public class ProjectArchiveService {
         if (!conflicts.isEmpty()) {
             throw new ApiException(HttpStatus.CONFLICT, ApiErrorCode.CONCURRENT_MODIFICATION,
                     conflicts.size() + " file(s) changed in Studio since they were exported; "
-                            + "export again, merge, then import. Nothing was imported.",
+                            + "replace them with the folder's copy, or export again and merge. Nothing was imported.",
                     Map.of("conflicts", conflicts.stream().map(entry -> Map.of(
                             "path", entry.path(), "type", entry.type(), "reason", entry.reason())).toList()));
         }
@@ -406,8 +417,9 @@ public class ProjectArchiveService {
                 existing.getStatus() == ProjectProcessDocumentEntity.Status.ARCHIVED,
                 normalizeSource(existing.getAplSource()));
         String base = declared == null ? null : declared.fingerprint;
-        Action action = decide(local, studio, base, manifest.mirror);
-        entries.add(new Entry(path, "DOCUMENT", action, reason(action, base)));
+        Action decided = decide(local, studio, base, manifest.mirror);
+        Action action = manifest.settle(path, decided);
+        entries.add(new Entry(path, "DOCUMENT", action, reason(decided, action, base)));
         if (action != Action.UPDATE) return;
         String documentId = existing.getId();
         writes.add(folderIds -> {
@@ -461,14 +473,15 @@ public class ProjectArchiveService {
         String studio = resourceFingerprint(path, existing.getKind(), existing.getContentType(),
                 existing.getContent());
         String base = declared == null ? null : declared.fingerprint;
-        Action action = decide(local, studio, base, manifest.mirror);
-        if (action == Action.CONFLICT && declared != null && declared.kind != null
+        Action decided = decide(local, studio, base, manifest.mirror);
+        if (decided == Action.CONFLICT && declared != null && declared.kind != null
                 && declared.kind != existing.getKind()) {
-            entries.add(new Entry(path, existing.getKind().name(), action,
+            entries.add(new Entry(path, existing.getKind().name(), decided,
                     "is a " + existing.getKind() + " in Studio and a " + declared.kind + " in the folder"));
             return;
         }
-        entries.add(new Entry(path, existing.getKind().name(), action, reason(action, base)));
+        Action action = manifest.settle(path, decided);
+        entries.add(new Entry(path, existing.getKind().name(), action, reason(decided, action, base)));
         if (action != Action.UPDATE) return;
         String resourceId = existing.getId();
         writes.add(folderIds -> {
@@ -555,8 +568,9 @@ public class ProjectArchiveService {
         String studio = resourceFingerprint(studioPath, existing.getKind(), existing.getContentType(),
                 existing.getContent());
         String base = declared == null ? null : declared.fingerprint;
-        Action action = decide(local, studio, base, manifest.mirror);
-        entries.add(new Entry(path, type, action, reason(action, base)));
+        Action decided = decide(local, studio, base, manifest.mirror);
+        Action action = manifest.settle(path, decided);
+        entries.add(new Entry(path, type, action, reason(decided, action, base)));
         if (action != Action.UPDATE) return studioPath;
         String resourceId = existing.getId();
         if (manifest.mirror && !path.equals(studioPath)) {
@@ -599,7 +613,8 @@ public class ProjectArchiveService {
         return Action.CONFLICT;
     }
 
-    private static String reason(Action action, String base) {
+    private static String reason(Action decided, Action action, String base) {
+        if (decided == Action.CONFLICT && action == Action.UPDATE) return "replaces the copy changed in Studio";
         return switch (action) {
             case CONFLICT -> base == null ? "exists in Studio with other content and the manifest has no record of it"
                     : "changed in Studio and in the folder since the export";
@@ -748,9 +763,15 @@ public class ProjectArchiveService {
     private static final class Manifest {
         /** The folder is the source and replaces what Studio holds (G3). */
         boolean mirror;
+        /** Conflicting paths the caller chose to take from the folder. */
+        Set<String> replace = Set.of();
         final List<String> folders = new ArrayList<>();
         final Map<String, ManifestDocument> documents = new LinkedHashMap<>();
         final Map<String, ManifestResource> resources = new LinkedHashMap<>();
+
+        Action settle(String path, Action decided) {
+            return decided == Action.CONFLICT && replace.contains(path) ? Action.UPDATE : decided;
+        }
 
         ManifestDocument documentByKey(String key) {
             for (ManifestDocument document : documents.values()) {

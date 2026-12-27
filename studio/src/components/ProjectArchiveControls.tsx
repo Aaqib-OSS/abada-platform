@@ -38,8 +38,8 @@ const download = (blob: Blob, fileName: string): void => {
 };
 
 type ReviewState =
-  | { kind: 'plan'; file: File; plan: ProjectImportResult }
-  | { kind: 'conflicts'; message: string; conflicts: { path: string; reason: string }[] }
+  | { kind: 'plan'; file: File; plan: ProjectImportResult; replace: string[] }
+  | { kind: 'conflicts'; file: File; message: string; conflicts: { path: string; reason: string }[] }
   | { kind: 'done'; result: ProjectImportResult };
 
 const countByAction = (result: ProjectImportResult): Partial<Record<ProjectImportAction, number>> => {
@@ -56,15 +56,15 @@ export const ProjectArchiveControls: React.FC<ProjectArchiveControlsProps> = ({
   const [review, setReview] = useState<ReviewState | null>(null);
   const input = useRef<HTMLInputElement>(null);
 
-  const guard = async (operation: () => Promise<void>): Promise<void> => {
+  const guard = async (operation: () => Promise<void>, file?: File): Promise<void> => {
     if (busy) return;
     setBusy(true);
     setError(null);
     try {
       await operation();
     } catch (reason) {
-      if (reason instanceof ProjectImportConflictError) {
-        setReview({ kind: 'conflicts', message: reason.message, conflicts: reason.conflicts });
+      if (file && reason instanceof ProjectImportConflictError) {
+        setReview({ kind: 'conflicts', file, message: reason.message, conflicts: reason.conflicts });
       } else {
         setError(reason instanceof Error ? reason.message : String(reason));
       }
@@ -78,16 +78,16 @@ export const ProjectArchiveControls: React.FC<ProjectArchiveControlsProps> = ({
     download(blob, fileName);
   });
 
-  const planImport = (file: File): Promise<void> => guard(async () => {
-    const plan = await ProjectAPI.importArchive(projectId, file, true);
-    setReview({ kind: 'plan', file, plan });
-  });
+  const planImport = (file: File, replace: string[] = []): Promise<void> => guard(async () => {
+    const plan = await ProjectAPI.importArchive(projectId, file, true, replace);
+    setReview({ kind: 'plan', file, plan, replace });
+  }, file);
 
-  const confirmImport = (file: File): Promise<void> => guard(async () => {
-    const result = await ProjectAPI.importArchive(projectId, file, false);
+  const confirmImport = (file: File, replace: string[]): Promise<void> => guard(async () => {
+    const result = await ProjectAPI.importArchive(projectId, file, false, replace);
     setReview({ kind: 'done', result });
     onImported();
-  });
+  }, file);
 
   const renderSummary = (result: ProjectImportResult): React.ReactElement => {
     const counts = countByAction(result);
@@ -153,9 +153,14 @@ export const ProjectArchiveControls: React.FC<ProjectArchiveControlsProps> = ({
           {review.kind === 'plan' && (
             <>
               <p className="text-[11px] text-sand">
-                {review.file.name}: nothing has been written yet. Changes made in Studio since the export are
-                never overwritten.
+                {review.file.name}: nothing has been written yet. {review.replace.length === 0
+                  && 'Changes made in Studio since the export are never overwritten.'}
               </p>
+              {review.replace.length > 0 && (
+                <p role="alert" className="text-[11px] text-desert-rose">
+                  Studio's copy of these files will be replaced: {review.replace.join(', ')}
+                </p>
+              )}
               {renderSummary(review.plan)}
             </>
           )}
@@ -175,6 +180,10 @@ export const ProjectArchiveControls: React.FC<ProjectArchiveControlsProps> = ({
                   <li key={conflict.path}>{conflict.path} <span className="text-sand">— {conflict.reason}</span></li>
                 ))}
               </ul>
+              <p className="text-[11px] text-sand">
+                To take the folder's version, replace them: what was changed in Studio in these files is lost.
+                Export the project first to keep a copy. You see the plan before anything is written.
+              </p>
             </>
           )}
           {error && <p className="text-[11px] text-desert-rose">{error}</p>}
@@ -183,10 +192,23 @@ export const ProjectArchiveControls: React.FC<ProjectArchiveControlsProps> = ({
               className="px-4 py-2 rounded-xl text-xs font-semibold bg-charcoal hover:bg-mocha-hover text-sand border border-hairline">
               {review.kind === 'plan' ? 'Cancel' : 'Close'}
             </button>
+            {review.kind === 'conflicts' && (
+              <>
+                <button disabled={busy} onClick={() => void exportProject()}
+                  className="px-4 py-2 rounded-xl text-xs font-semibold bg-charcoal hover:bg-mocha-hover text-linen border border-hairline disabled:opacity-50">
+                  Export first
+                </button>
+                <button disabled={busy}
+                  onClick={() => void planImport(review.file, review.conflicts.map((conflict) => conflict.path))}
+                  className="px-4 py-2 rounded-xl text-xs font-semibold bg-desert-rose hover:opacity-90 text-[#1A1614] disabled:opacity-50">
+                  Replace {review.conflicts.length} file{review.conflicts.length === 1 ? '' : 's'}…
+                </button>
+              </>
+            )}
             {review.kind === 'plan' && (
               <button disabled={busy || review.plan.entries.every((entry) => entry.action === 'UNCHANGED'
                 || entry.action === 'KEEP_STUDIO') && review.plan.createdFolders.length === 0}
-                onClick={() => void confirmImport(review.file)}
+                onClick={() => void confirmImport(review.file, review.replace)}
                 className="px-4 py-2 rounded-xl text-xs font-semibold bg-mineral-teal hover:bg-mineral-teal-bright text-[#101816] disabled:opacity-50">
                 {busy ? <Loader2 className="w-3.5 h-3.5 inline animate-spin" /> : 'Import'}
               </button>

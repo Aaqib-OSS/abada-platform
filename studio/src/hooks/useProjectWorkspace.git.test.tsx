@@ -82,6 +82,35 @@ describe('a Git-managed project in the workspace', () => {
   });
 });
 
+describe('a project without Git in the workspace', () => {
+  beforeEach(() => { link = { linked: false }; });
+
+  it('leaves the file of an opened process as it is until it is edited', async () => {
+    await open();
+    expect(workspace.isSaved(workspace.currentWorkflow)).toBe(true);
+    act(() => workspace.updateActiveWorkflow((wf) => ({ ...wf, nodes: wf.nodes.map((node) => ({ ...node, x: 500 })) }), null));
+    await wait(2000);
+    expect(saveDocument).not.toHaveBeenCalled();
+    expect(workspace.isSaved(workspace.currentWorkflow)).toBe(true);
+    act(() => workspace.updateActiveWorkflow((wf) => ({ ...wf, description: 'edited' })));
+    expect(workspace.isSaved(workspace.currentWorkflow)).toBe(false);
+    await wait(2000);
+    expect(saveDocument).toHaveBeenCalledTimes(1);
+    expect(workspace.isSaved(workspace.currentWorkflow)).toBe(true);
+  });
+
+  it('shows what an import changed', async () => {
+    await open();
+    title = 'Imported';
+    revision = 4;
+    await act(async () => { await workspace.reloadDocuments(); });
+    expect(workspace.currentWorkflow.name).toBe('Imported');
+    expect(workspace.currentWorkflow.revision).toBe(4);
+    await wait(2000);
+    expect(saveDocument).not.toHaveBeenCalled();
+  });
+});
+
 describe('a project synchronized both ways in the workspace', () => {
   const edit = (description: string) =>
     act(() => workspace.updateActiveWorkflow((wf) => ({ ...wf, description })));

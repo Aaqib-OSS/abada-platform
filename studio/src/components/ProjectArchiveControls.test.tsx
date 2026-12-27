@@ -15,7 +15,7 @@ const plan: ProjectImportResult = {
   notInImport: [],
 };
 
-const importArchive = vi.fn(async (_projectId: string, _file: Blob, dryRun: boolean) =>
+const importArchive = vi.fn(async (_projectId: string, _file: Blob, dryRun: boolean, _replace?: string[]) =>
   ({ ...plan, applied: !dryRun }));
 const exportArchive = vi.fn(async () => ({ blob: new Blob(['zip']), fileName: 'loans.zip' }));
 
@@ -75,6 +75,28 @@ describe('project folder import and export', () => {
     await choose(container);
     expect(document.body.textContent).toContain('Import refused');
     expect(document.body.textContent).toContain('processes/loan.apl.yaml');
+  });
+
+  it('replaces the conflicting files only after a plan that names them', async () => {
+    const onImported = vi.fn();
+    importArchive.mockImplementationOnce(async () => {
+      throw new ProjectImportConflictError('1 file(s) changed in Studio since they were exported',
+        [{ path: 'processes/loan.apl.yaml', reason: 'changed in Studio and in the folder since the export' }]);
+    });
+    const container = render(<ProjectArchiveControls projectId="p1" onImported={onImported} />);
+    await choose(container);
+    const button = (label: string) => [...document.body.querySelectorAll('button')]
+      .find((item) => item.textContent?.startsWith(label)) as HTMLButtonElement;
+    click(button('Replace 1 file'));
+    await settle();
+    expect(importArchive).toHaveBeenLastCalledWith('p1', expect.anything(), true, ['processes/loan.apl.yaml']);
+    expect(document.body.textContent).toContain('will be replaced: processes/loan.apl.yaml');
+    expect(onImported).not.toHaveBeenCalled();
+
+    click(button('Import'));
+    await settle();
+    expect(importArchive).toHaveBeenLastCalledWith('p1', expect.anything(), false, ['processes/loan.apl.yaml']);
+    expect(onImported).toHaveBeenCalled();
   });
 
   it('downloads the export', async () => {

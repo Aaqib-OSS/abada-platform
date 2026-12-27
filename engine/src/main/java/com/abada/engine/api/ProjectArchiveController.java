@@ -4,6 +4,8 @@ import com.abada.engine.project.ProjectArchiveService;
 import com.abada.engine.project.ProjectArchiveZip;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
+import java.util.List;
+import java.util.Set;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
@@ -59,6 +61,9 @@ public class ProjectArchiveController {
     public ResponseEntity<ProjectArchiveService.ImportResult> importArchive(@PathVariable String projectId,
             @RequestParam(defaultValue = "false") boolean dryRun, HttpServletRequest request) throws IOException {
         ProjectArchiveZip.Contents contents = ProjectArchiveZip.read(request.getInputStream(), maxBytes, maxEntries);
-        return ResponseEntity.ok(archives.importFiles(projectId, contents.files(), contents.folders(), dryRun));
+        // Read as sent: a bound collection would split a path at its commas.
+        String[] replace = request.getParameterValues("replace");
+        return ResponseEntity.ok(archives.importFiles(projectId, contents.files(), contents.folders(), dryRun,
+                replace == null ? Set.of() : Set.copyOf(List.of(replace))));
     }
 }

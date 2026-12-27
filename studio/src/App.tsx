@@ -104,12 +104,12 @@ export default function App() {
     openProject, updateActiveWorkflow, recordHistory, replaceWorkflow, undo, redo, canUndo, canRedo,
     processesRootId, persistedProcessKeys,
     workspaceStatus, workspaceError, retryWorkspace,
-    gitLink, setGitLink, gitManaged, overtakenEdits
+    gitLink, setGitLink, gitManaged, overtakenEdits, isSaved, reloadDocuments
   } = useProjectWorkspace(authenticated);
 
   useEffect(() => {
     if (!overtakenEdits.length) return;
-    showToast('warning', `A commit changed ${overtakenEdits.join(', ')} while you were editing. The version of the branch is shown; Undo brings your last edit back.`);
+    showToast('warning', `A commit or an import changed ${overtakenEdits.join(', ')} while you were editing. The new version is shown; Undo brings your last edit back.`);
   }, [overtakenEdits, showToast]);
 
   const {
@@ -472,7 +472,7 @@ export default function App() {
         if (!providerStatus.configured) throw new Error(missingProviderMessage(providerStatus.unconfiguredModels));
       }
       let deployWorkflow = currentWorkflow;
-      if (activeProject && !gitManaged) {
+      if (activeProject && !gitManaged && !isSaved(currentWorkflow)) {
         const wasDraft = !currentWorkflow.documentId;
         const saved = currentWorkflow.documentId ? await ProjectAPI.saveDocument(activeProject.id, currentWorkflow) : await ProjectAPI.createDocument(activeProject.id, currentWorkflow, currentWorkflow.description || '', { folderId: currentWorkflow.folderId ?? null, fileName: currentWorkflow.fileName ?? null });
         deployWorkflow = { ...currentWorkflow, id: saved.id, documentId: saved.id, revision: saved.revision, updatedAt: saved.updatedAt };
@@ -688,6 +688,7 @@ export default function App() {
             }}
             onActivateWorkflow={handleActivateDocument}
             onRemoveDocument={handleRemoveDocument}
+            onProjectImported={() => void reloadDocuments().catch(() => showToast('error', 'The imported processes could not be loaded; reload the page.'))}
             onAddNode={handleAddNode}
             onNewWorkflowModal={() => setIsNewModalOpen(true)}
             projectId={activeProject?.id}
