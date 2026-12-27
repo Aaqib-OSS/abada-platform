@@ -3,7 +3,7 @@ import { X, FolderTree, FileText, Upload, ClipboardPaste, Loader2 } from 'lucide
 import { ProjectAPI, ProjectTreeNode, flattenTreeFolders } from '@/api/projects';
 import { WorkflowFile } from '@/types';
 import { aplToWorkflow, parseAPLYaml } from '@/lib/apl/parser';
-import { transpileBPMNToAPL } from '@/lib/bpmn/transpiler';
+import { BpmnImportError, importBPMN } from '@/lib/bpmn/transpiler';
 import { LANGUAGE_VERSION_ABADA_IO_V1 } from '@/types';
 import { MotionBackdrop, MotionPanel } from '@/components/ui';
 
@@ -45,6 +45,10 @@ export const NewWorkflowModal: React.FC<NewWorkflowModalProps> = ({
   const [bpmnFileName, setBpmnFileName] = useState<string>('');
   const [aplSource, setAplSource] = useState<string>('');
   const [error, setError] = useState<string | null>(null);
+  /** Elements the BPMN import refused, listed under the error. */
+  const [problems, setProblems] = useState<string[]>([]);
+  /** What to check in an imported BPMN file; the author confirms before the process is created. */
+  const [notes, setNotes] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -56,6 +60,8 @@ export const NewWorkflowModal: React.FC<NewWorkflowModalProps> = ({
     setBpmnFileName('');
     setAplSource('');
     setError(null);
+    setProblems([]);
+    setNotes([]);
     setBusy(false);
     setFolderId('');
     if (!projectId) return;
@@ -71,13 +77,19 @@ export const NewWorkflowModal: React.FC<NewWorkflowModalProps> = ({
 
   if (!isOpen) return null;
 
+  const clearMessages = (): void => {
+    setError(null);
+    setProblems([]);
+    setNotes([]);
+  };
+
   // Process documents only ever target the processes/ system root and its
   // subfolders; every file name is forced to the *.apl.yaml convention.
   const processFolders = folders.filter((entry) =>
     entry.path === 'processes' || entry.path.startsWith('processes/'));
 
   const readBpmnFile = (file: File): void => {
-    setError(null);
+    clearMessages();
     setBpmnFileName(file.name);
     const reader = new FileReader();
     reader.onload = () => setBpmnSource(String(reader.result || ''));
@@ -86,7 +98,8 @@ export const NewWorkflowModal: React.FC<NewWorkflowModalProps> = ({
   };
 
   const submit = (): void => {
-    setError(null);
+    const confirmed = notes.length > 0;
+    clearMessages();
     setBusy(true);
     try {
       let workflow: WorkflowFile;
@@ -112,7 +125,12 @@ export const NewWorkflowModal: React.FC<NewWorkflowModalProps> = ({
           setBusy(false);
           return;
         }
-        const converted = aplToWorkflow(transpileBPMNToAPL(bpmnSource));
+        const imported = importBPMN(bpmnSource);
+        if (imported.notes.length && !confirmed) {
+          setNotes(imported.notes);
+          return;
+        }
+        const converted = aplToWorkflow(imported.apl);
         const file = ensureAplName(fileName || converted.name || bpmnFileName.replace(/\.(bpmn|xml)$/i, ''));
         // The file name never replaces the process name the source declares.
         const name = converted.name || nameFromFile(file);
@@ -137,7 +155,12 @@ export const NewWorkflowModal: React.FC<NewWorkflowModalProps> = ({
       onCreateWorkflow(workflow, folderId || undefined);
       onClose();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason));
+      if (reason instanceof BpmnImportError) {
+        setError(reason.summary);
+        setProblems(reason.problems);
+      } else {
+        setError(reason instanceof Error ? reason.message : String(reason));
+      }
     } finally {
       setBusy(false);
     }
@@ -164,7 +187,7 @@ export const NewWorkflowModal: React.FC<NewWorkflowModalProps> = ({
 
         <div className="grid grid-cols-3 gap-2">
           {modes.map(({ id, label, hint, icon: Icon }) => (
-            <button key={id} type="button" onClick={() => { setMode(id); setError(null); }}
+            <button key={id} type="button" onClick={() => { setMode(id); clearMessages(); }}
               className={`rounded-xl border p-2.5 text-left transition-colors ${
                 mode === id ? 'border-saffron bg-charcoal' : 'border-hairline hover:border-sand/50'}`}>
               <Icon className={`w-4 h-4 mb-1 ${mode === id ? 'text-saffron' : 'text-sand'}`} />
@@ -243,8 +266,22 @@ export const NewWorkflowModal: React.FC<NewWorkflowModalProps> = ({
         </div>
 
         {error && (
-          <div className="text-[11px] text-desert-rose bg-desert-rose/10 border border-desert-rose/30 rounded-lg px-3 py-2">
+          <div role="alert" className="text-[11px] text-desert-rose bg-desert-rose/10 border border-desert-rose/30 rounded-lg px-3 py-2 max-h-48 overflow-y-auto">
             {error}
+            {problems.length > 0 && (
+              <ul className="list-disc pl-4 mt-1 space-y-0.5">
+                {problems.map((problem, index) => <li key={index}>{problem}</li>)}
+              </ul>
+            )}
+          </div>
+        )}
+
+        {notes.length > 0 && (
+          <div role="status" className="text-[11px] text-linen bg-saffron/10 border border-saffron/30 rounded-lg px-3 py-2 max-h-48 overflow-y-auto">
+            Check these points before you import:
+            <ul className="list-disc pl-4 mt-1 space-y-0.5">
+              {notes.map((note, index) => <li key={index}>{note}</li>)}
+            </ul>
           </div>
         )}
 
@@ -255,7 +292,7 @@ export const NewWorkflowModal: React.FC<NewWorkflowModalProps> = ({
           </button>
           <button type="button" onClick={submit} disabled={busy}
             className="px-4 py-2 rounded-xl text-xs font-semibold bg-saffron hover:bg-saffron-bright text-charcoal active:scale-95 shadow-warm-md disabled:opacity-50">
-            {busy ? <Loader2 className="w-3.5 h-3.5 inline animate-spin" /> : 'Create Process'}
+            {busy ? <Loader2 className="w-3.5 h-3.5 inline animate-spin" /> : notes.length > 0 ? 'Import anyway' : 'Create Process'}
           </button>
         </div>
       </MotionPanel>
