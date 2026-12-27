@@ -1,7 +1,8 @@
 # Secrets and field encryption task specifications (OpenBao)
 
 Designed on 2026-11-14, restored to the roadmap on 2026-12-27. **Not
-implemented.** Planned for 1.3.1, after the 1.3.0 launch; no release date yet.
+implemented.** Only `V1`, the vault, is planned for 1.3.1, after the 1.3.0 launch (no release
+date yet). `V2` and `K1` come later, with no release set.
 
 `V1` and `V2` are the vault, `K1` is field encryption (it needs V1).
 
