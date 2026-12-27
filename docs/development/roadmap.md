@@ -320,7 +320,7 @@ an entity at start or mid-run, to read a pinned version or to change it.
 - [x] B3 Attach: entity on instance start, `entity-attach` node in `read` mode pinned to a version, lineage links, replay on the same version, attached entities in the instance's Entity tab (see [`business-entities.md`](../reference/business-entities.md#attaching-an-entity))
 - [x] B4 Change requests: several change processes per type with allowed fields, change lock, JSON Patch and diff, four-eyes, agent-proposed patches, commit with optimistic check, prefilled form limited to the allowed fields (see [`business-entities.md`](../reference/business-entities.md#changing-an-entity))
 - [x] Links between entities: field type `entity`, one or a list, to any depth, pinned to the signed version; `entity-create` node that seals an entity mid-run (see [`business-entities.md`](../reference/business-entities.md#linking-entities))
-- [ ] B5 Compliance: per-entity keys and crypto-shredding for personal data, retention and legal hold, evidence export and offline verifier
+- [ ] B5 Compliance: crypto-shredding of personal data (`pii` fields are already encrypted with a per-entity key since B2), retention and legal hold, evidence export and offline verifier
 
 ## Track — Model compatibility (1.3.0)
 
