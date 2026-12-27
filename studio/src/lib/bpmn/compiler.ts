@@ -11,11 +11,11 @@ const renderValue = (value: APLValue): string => {
 
 interface Schedule { duration?: string; at?: string; cron?: string; every?: string; from?: string; times?: number; timezone?: string }
 
-/** A timer as BPMN: `timeDuration`, `timeDate` or `timeCycle` (cron with a seconds field, or `R[n]/[start/]interval`). */
+/** A timer as BPMN: `timeDuration`, `timeDate` or `timeCycle` (cron, or `R[n]/[start/]interval`). */
 function timerDefinition(timer: Schedule) {
   const zone = timer.timezone ? { '@_abada:timezone': timer.timezone } : {};
   if (timer.at) return { ...zone, 'bpmn:timeDate': timer.at };
-  if (timer.cron) return { ...zone, 'bpmn:timeCycle': `0 ${timer.cron}` };
+  if (timer.cron) return { ...zone, 'bpmn:timeCycle': timer.cron };
   if (timer.every) {
     return { ...zone, 'bpmn:timeCycle': [`R${timer.times ?? ''}`, timer.from, timer.every].filter(Boolean).join('/') };
   }
@@ -183,7 +183,7 @@ export function compileAPLToBPMN(apl: APLDocument): string {
             '@_id': node.id,
             '@_name': node.description || 'Send Message',
             '@_messageRef': messageDefId,
-            ...(node.correlation_key ? { '@_abada:correlationKey': node.correlation_key } : {}),
+            '@_abada:correlationKey': node.correlation_key ?? 'none',
           }
         };
       }

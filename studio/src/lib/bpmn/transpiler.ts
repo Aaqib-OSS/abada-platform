@@ -5,6 +5,7 @@ import {
   APLHitPolicy,
   APLNode,
   APLOnError,
+  APLStartTrigger,
   APLValue,
   Loop,
   OnTimeout,
@@ -25,7 +26,7 @@ const OTHER_ENGINES: Record<string, string> = {
 };
 
 /** Steps the importer reads, to import them or to refuse them by name. */
-const STEPS = new Set(['startEvent', 'endEvent', 'intermediateCatchEvent', 'userTask', 'serviceTask', 'scriptTask',
+const STEPS = new Set(['startEvent', 'endEvent', 'intermediateCatchEvent', 'intermediateThrowEvent', 'sendTask', 'userTask', 'serviceTask', 'scriptTask',
   'businessRuleTask', 'exclusiveGateway', 'inclusiveGateway', 'parallelGateway', 'eventBasedGateway']);
 const GATEWAYS = new Set(['exclusiveGateway', 'inclusiveGateway', 'parallelGateway', 'eventBasedGateway']);
 /** Process content that is not a step and changes nothing at runtime. */
@@ -85,7 +86,7 @@ const label = (element: XmlElement): string => {
   return `${element.name}${name ? ` "${name}"` : ''} (${idOf(element) || 'no id'})`;
 };
 const eventDefinitions = (event: XmlElement): XmlElement[] =>
-  event.children.filter((child) => child.namespace === BPMN && /EventDefinition(Ref)?$/.test(child.name));
+  event.children.filter((child) => child.namespace === BPMN && /eventDefinition(Ref)?$/i.test(child.name));
 
 /** Gives every step an id that APL accepts, unchanged when it already is one. */
 function aplIds(elements: XmlElement[]): Map<string, string> {
@@ -106,6 +107,9 @@ function aplIds(elements: XmlElement[]): Map<string, string> {
   });
   return mapped;
 }
+
+/** When a timer fires, in the words of APL. */
+type Schedule = Pick<APLStartTrigger, 'at' | 'cron' | 'every' | 'from' | 'times' | 'timezone'> & { duration?: string };
 
 /** Converts one BPMN process; collects every problem instead of stopping at the first. */
 class ProcessImporter {
@@ -238,7 +242,7 @@ class ProcessImporter {
     });
   }
 
-  private node(step: XmlElement): APLNode | undefined {
+  private node(step: XmlElement): APLNode | APLNode[] | undefined {
     const name = nameOf(step);
     const base = {
       id: this.id(idOf(step)),
@@ -248,12 +252,20 @@ class ProcessImporter {
     };
     const next = this.next(step);
     switch (step.name) {
-      case 'startEvent':
-        if (eventDefinitions(step).length) return this.refuse(step, 'only a plain start event is supported');
-        return { ...base, type: 'webhook', next } as APLNode;
-      case 'endEvent':
-        if (eventDefinitions(step).length) return this.refuse(step, 'only a plain end event is supported');
-        return { ...base, type: 'end' } as APLNode;
+      case 'startEvent': {
+        const triggers = this.triggers(step);
+        return triggers && ({ ...base, type: 'webhook', ...(triggers.length ? { triggers } : {}), next } as APLNode);
+      }
+      case 'endEvent': {
+        if (!eventDefinitions(step).length) return { ...base, type: 'end' } as APLNode;
+        // APL sends the message in a step of its own, then ends.
+        const end = this.freeId(`${base.id}_end`);
+        const sent = this.messageSend(step, base, end);
+        return sent && [sent, { id: end, type: 'end' } as APLNode];
+      }
+      case 'intermediateThrowEvent':
+      case 'sendTask':
+        return this.messageSend(step, base, next);
       case 'intermediateCatchEvent': {
         const caught = this.caught(step);
         return caught && ({ ...base, ...caught, next } as APLNode);
@@ -294,20 +306,122 @@ class ProcessImporter {
     return max ? { loop: { max_iterations: Number(max), ...(exhausted ? { on_exhausted: this.id(exhausted) } : {}) } } : {};
   }
 
+  /** An APL id no step uses yet. */
+  private freeId(wanted: string): string {
+    const taken = new Set(this.ids.values());
+    let id = wanted;
+    for (let suffix = 2; taken.has(id); suffix++) id = `${wanted}_${suffix}`;
+    this.ids.set(id, id);
+    return id;
+  }
+
+  /** The messages and schedules that start an instance; undefined once refused. */
+  private triggers(start: XmlElement): APLStartTrigger[] | undefined {
+    const triggers = this.unlessShared(start)?.map((definition): APLStartTrigger | undefined => {
+      if (definition.name === 'messageEventDefinition') {
+        const message = this.referenced('message', attribute(definition, 'messageRef'));
+        return message ? { message } : this.refuse(start, 'needs a message with a name');
+      }
+      if (definition.name !== 'timerEventDefinition') {
+        return this.refuse(start, 'only a message or a timer can start a process');
+      }
+      const timer = this.timer(start, definition);
+      if (timer?.duration) return this.refuse(start, 'a start timer needs a date or a cycle, not a duration');
+      if (timer?.at && !/^\d{4}-\d{2}-\d{2}/.test(timer.at)) {
+        return this.refuse(start, 'the date of a start timer must be written out, not computed');
+      }
+      return timer;
+    });
+    return triggers?.every((trigger) => trigger) ? triggers as APLStartTrigger[] : undefined;
+  }
+
+  /** The event definitions of a catching event, or undefined when it combines or shares them. */
+  private unlessShared(event: XmlElement): XmlElement[] | undefined {
+    const definitions = eventDefinitions(event);
+    if (definitions.some((definition) => definition.name === 'eventDefinitionRef')) {
+      return this.refuse(event, 'write the event definition inside the event, not as a reference');
+    }
+    if (['true', '1'].includes(attribute(event, 'parallelMultiple') ?? '')) {
+      return this.refuse(event, 'an event that waits for all its definitions is not supported');
+    }
+    return definitions;
+  }
+
+  /** A date, a duration or a cycle as APL writes it (the same rules as the engine); undefined once refused. */
+  private timer(event: XmlElement, definition: XmlElement): Schedule | undefined {
+    const read = (name: string): string | undefined => childOf(definition, name)?.text || undefined;
+    const [duration, at, cycle] = [read('timeDuration'), read('timeDate'), read('timeCycle')];
+    if ([duration, at, cycle].filter(Boolean).length !== 1) {
+      return this.refuse(event, 'a timer needs exactly one duration, date or cycle');
+    }
+    if (duration) return { duration };
+    const zone = attribute(definition, 'timezone', ABADA);
+    const timezone = zone ? { timezone: zone } : {};
+    if (at) return { at, ...timezone };
+    if (cycle!.startsWith('R')) {
+      const repetition = /^R(\d*)\/(?:([^/P][^/]*)\/)?(P[^/]+)$/.exec(cycle!);
+      if (!repetition) return this.refuse(event, `the cycle "${cycle}" must be R/interval or R/start/interval`);
+      const [, times, from, every] = repetition;
+      return { every, ...(from ? { from } : {}), ...(times ? { times: Number(times) } : {}), ...timezone };
+    }
+    let fields = cycle!.split(/\s+/);
+    if (fields.length === 7 && fields[6] === '*') fields = fields.slice(0, 6);
+    if (fields.length === 6) {
+      // Six fields start with the seconds, and Quartz numbers the days of the week from Sunday = 1.
+      if (fields[0] !== '0') return this.refuse(event, `the cycle "${cycle}" must have 0 seconds`);
+      if (/\d/.test(fields[5].replace(/#\d/g, ''))) {
+        return this.refuse(event, `the cycle "${cycle}" numbers the days of the week: write MON, TUE and so on`);
+      }
+      fields = fields.slice(1);
+    }
+    if (fields.length !== 5) return this.refuse(event, `the cycle "${cycle}" is not a cron expression`);
+    return { cron: fields.join(' '), ...timezone };
+  }
+
+  /** A send task, or a throwing or end event with one message; undefined once refused. */
+  private messageSend(step: XmlElement, base: object, next: string | undefined): APLNode | undefined {
+    const definitions = eventDefinitions(step);
+    const source = step.name === 'sendTask' ? step : definitions[0];
+    if (step.name !== 'sendTask' && (definitions.length !== 1 || source.name !== 'messageEventDefinition')) {
+      return this.refuse(step, 'only one message can be thrown');
+    }
+    const directive = ['class', 'topic'].find((name) => attribute(source, name, CAMUNDA) !== undefined);
+    if (directive) {
+      return this.refuse(step, `camunda:${directive} is not supported on a message; use a service task`);
+    }
+    const message = this.referenced('message', attribute(source, 'messageRef'));
+    if (!message) return this.refuse(step, 'needs a message with a name');
+    const key = attribute(step, 'correlationKey', ABADA) || '${correlationKey}';
+    const variables = listOf(attribute(step, 'messageVariables', ABADA));
+    if (!variables.length) this.notes.push(`${label(step)} sends no variables: choose what the receiver gets.`);
+    return {
+      ...base,
+      type: 'message-send',
+      message,
+      ...(key === 'none' ? {} : { correlation_key: key }),
+      ...(variables.length ? { variables: Object.fromEntries(variables.map((name) => [name, `\${${name}}`])) } : {}),
+      next,
+    } as APLNode;
+  }
+
   /** The event a catch event waits for, or undefined once refused. */
   private caught(event: XmlElement):
-  Pick<APLEventGatewayChild, 'type' | 'message' | 'duration' | 'signal'> | undefined {
-    const definitions = eventDefinitions(event);
+  Pick<APLEventGatewayChild, 'type' | 'message' | 'duration' | 'at' | 'cron' | 'timezone' | 'signal'> | undefined {
+    const definitions = this.unlessShared(event);
+    if (!definitions) return undefined;
     const definition = definitions[0];
     if (definitions.length === 1) {
       const message = this.referenced('message', attribute(definition, 'messageRef'));
       const signal = this.referenced('signal', attribute(definition, 'signalRef'));
-      const duration = childOf(definition, 'timeDuration')?.text;
       if (definition.name === 'messageEventDefinition' && message) return { type: 'message-catch', message };
       if (definition.name === 'signalEventDefinition' && signal) return { type: 'signal', signal };
-      if (definition.name === 'timerEventDefinition' && duration) return { type: 'timer', duration };
+      if (definition.name === 'timerEventDefinition') {
+        const timer = this.timer(event, definition);
+        if (timer?.every) return this.refuse(event, 'a repeating interval can only start a process');
+        return timer && { type: 'timer', ...timer };
+      }
     }
-    return this.refuse(event, 'only a message, a signal or a timer with a duration can be waited for');
+    return this.refuse(event, 'only a named message, a named signal or a timer can be waited for');
   }
 
   /** The name of a root message or signal. */

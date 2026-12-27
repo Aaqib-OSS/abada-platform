@@ -207,7 +207,9 @@ describe('events', () => {
 
   it('refuses other catch events', () => {
     expect(problems(catching('<conditionalEventDefinition/>'))).toHaveLength(1);
-    expect(problems(catching('<timerEventDefinition><timeCycle>R/PT1H</timeCycle></timerEventDefinition>'))).toHaveLength(1);
+    expect(problems(catching('<timerEventDefinition><timeCycle>R/PT1H</timeCycle></timerEventDefinition>')))
+      .toEqual([expect.stringContaining('only start a process')]);
+    expect(problems(catching('<timerEventDefinition/>'))).toHaveLength(1);
     expect(problems(catching('<messageEventDefinition/>'))).toHaveLength(1);
     expect(problems(catching(`<messageEventDefinition messageRef="m1"/>${timer()}`))).toHaveLength(1);
   });
@@ -242,5 +244,72 @@ describe('events', () => {
     expect(imported.find((n) => n.id === 'g')).toMatchObject({ events: [
       { type: 'message-catch', message: 'Paid', next: 'end' }, { type: 'timer', duration: 'PT1H', next: 'end' }] });
     expect(problems(gateway('<userTask id="c2" camunda:candidateGroups="ops"/>'))).toHaveLength(1);
+  });
+});
+
+describe('messages and schedules', () => {
+  const MESSAGE = '<message id="m1" name="order.placed"/>';
+  const starting = (definitions: string) => single(USER, MESSAGE)
+    .replace('<startEvent id="start"/>', `<startEvent id="start">${definitions}</startEvent>`);
+  const timed = (body: string, zone = '') => `<timerEventDefinition ${zone}>${body}</timerEventDefinition>`;
+  const PARIS = 'abada:timezone="Europe/Paris"';
+
+  it('imports message and timer starts as triggers', () => {
+    expect(node(starting('<messageEventDefinition messageRef="m1"/>'
+      + timed('<timeCycle>0 0 8 ? * MON-FRI</timeCycle>', PARIS)
+      + timed('<timeCycle>R3/2027-01-04T06:00:00Z/PT2H</timeCycle>') + timed('<timeCycle>R/P1D</timeCycle>')
+      + timed('<timeDate>2027-01-25T09:00:00Z</timeDate>')), 'start').triggers).toEqual([
+      { message: 'order.placed' },
+      { cron: '0 8 ? * MON-FRI', timezone: 'Europe/Paris' },
+      { every: 'PT2H', from: '2027-01-04T06:00:00Z', times: 3 },
+      { every: 'P1D' },
+      { at: '2027-01-25T09:00:00Z' },
+    ]);
+    expect(node(single(USER), 'start')).not.toHaveProperty('triggers');
+  });
+
+  it.each([
+    ['<signalEventDefinition/>', 'message or a timer'],
+    ['<messageEventDefinition/>', 'message with a name'],
+    ['<eventDefinitionRef>x</eventDefinitionRef>', 'as a reference'],
+    [timed('<timeDuration>PT1H</timeDuration>'), 'not a duration'],
+    [timed('<timeDate>${when}</timeDate>'), 'written out'],
+    [timed('<timeCycle>30 0 8 * * ?</timeCycle>'), '0 seconds'],
+    [timed('<timeCycle>0 0 8 ? * 2-6</timeCycle>'), 'write MON'],
+    [timed('<timeCycle>${cycle}</timeCycle>'), 'not a cron'],
+    [timed('<timeCycle>R/PT1H/2027-01-01</timeCycle>'), 'R/interval'],
+  ])('refuses the start %s', (definitions, reason) => {
+    expect(problems(starting(definitions))).toEqual([expect.stringMatching(new RegExp(`\\(start\\): .*${reason}`))]);
+  });
+
+  it('imports waits for a date or the next occurrence of a schedule', () => {
+    const waiting = (body: string) => single(`<intermediateCatchEvent id="s">${timed(body, PARIS)}</intermediateCatchEvent>`);
+    expect(node(waiting('<timeDate>${due_date}</timeDate>')))
+      .toMatchObject({ type: 'timer', at: '${due_date}', timezone: 'Europe/Paris' });
+    expect(node(waiting('<timeCycle>0 9 * * 1-5</timeCycle>'))).toMatchObject({ type: 'timer', cron: '0 9 * * 1-5' });
+  });
+
+  it('imports a send task and a throwing event, and asks which variables to send', () => {
+    const task = single('<sendTask id="s" messageRef="m1" abada:correlationKey="${order_id}" abada:messageVariables="a, b"/>', MESSAGE);
+    expect(node(task)).toMatchObject({ type: 'message-send', message: 'order.placed', correlation_key: '${order_id}',
+      variables: { a: '${a}', b: '${b}' }, next: 'end' });
+    expect(importBPMN(task).notes).toEqual([]);
+    const thrown = (attributes = '') =>
+      single(`<intermediateThrowEvent id="s" ${attributes}><messageEventDefinition messageRef="m1"/></intermediateThrowEvent>`, MESSAGE);
+    expect(node(thrown())).toMatchObject({ type: 'message-send', correlation_key: '${correlationKey}' });
+    expect(node(thrown('abada:correlationKey="none"'))).not.toHaveProperty('correlation_key');
+    expect(importBPMN(thrown()).notes.join()).toContain('sends no variables');
+  });
+
+  it('imports a message end event as a send step and an end', () => {
+    const xml = single(USER, MESSAGE).replace('<endEvent id="end"/>',
+      '<endEvent id="end" name="Tell them"><messageEventDefinition messageRef="m1"/></endEvent>');
+    expect(node(xml, 'end')).toMatchObject({ type: 'message-send', name: 'Tell them', next: 'end_end' });
+    expect(node(xml, 'end_end')).toEqual({ id: 'end_end', type: 'end' });
+  });
+
+  it('refuses a send step that runs code or a worker instead', () => {
+    expect(problems(single('<sendTask id="s" messageRef="m1" camunda:topic="mail"/>', MESSAGE)))
+      .toEqual([expect.stringContaining('camunda:topic')]);
   });
 });
