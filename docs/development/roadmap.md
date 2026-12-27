@@ -336,6 +336,18 @@ Added on 2026-12-22.
 
 - [x] U0 Requests adapted to each model: `temperature`, `max_tokens` and `response_format` sent only in the form the model accepts, in the agent worker and in the engine's own model client (replay, Insight, connection test); a test per provider. Reason: according to the providers' documentation and public reports, recent Claude and GPT-5 models refuse the parameters Abada sent until then
 
+## Track — BPMN import (after the 1.3.0 launch)
+
+Added on 2026-12-27. Dates are set after the launch.
+
+Teams that already have BPMN processes should be able to bring them to Abada,
+whatever tool drew them. In 1.3.0 the import refuses, by name, what it cannot
+convert. The next step is to convert more.
+
+- [ ] Wider coverage of BPMN 2.0 elements in the import to APL
+- [ ] Import of Camunda 7 and Camunda 8 processes, including their expressions
+- [ ] An import report: nothing is lost silently, and a person completes what could not be converted before the process is deployed
+
 ## Track — Secrets (after the 1.3.0 launch)
 
 - [ ] Integration with an external secrets vault. Not part of 1.3.0; the design and the dates are not settled
