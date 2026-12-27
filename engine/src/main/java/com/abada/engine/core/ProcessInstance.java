@@ -22,6 +22,7 @@ public class ProcessInstance {
     private String projectId = com.abada.engine.project.ProjectConstants.DEFAULT_PROJECT_ID;
     private long entityVersion;
     private String startedBy = "system";
+    private int messageDepth;
 
     /** Every token of this instance, in creation order; terminal tokens stay for lineage. */
     private final List<ProcessToken> tokens = new ArrayList<>();
@@ -40,6 +41,13 @@ public class ProcessInstance {
     /** The Business Entity versions read in this command; the engine records their lineage. */
     private final List<EntityRead> entityReads = new ArrayList<>();
     private EntityAttacher entityAttacher = EntityAttacher.NONE;
+
+    /** The messages sent in this command; the engine stores them with it and delivers them afterwards. */
+    private final List<SentMessage> sentMessages = new ArrayList<>();
+
+    /** A message a {@code message-send} step sent. */
+    public record SentMessage(String activityId, String name, String correlationKey, Map<String, Object> variables,
+            java.time.Duration expiresAfter) {}
 
     /** An entity version read at {@code activityId}, or at start when it is null; or {@code created} there. */
     public record EntityRead(String activityId, EntityAttacher.Attached attached, boolean created) {}
@@ -137,6 +145,10 @@ public class ProcessInstance {
 
     public boolean isEndedByParent() { return endedByParent; }
     public void setEndedByParent(boolean value) { this.endedByParent = value; }
+
+    /** How many messages in a row started one process after another before this instance; 0 for any other start. */
+    public int getMessageDepth() { return messageDepth; }
+    public void setMessageDepth(int messageDepth) { this.messageDepth = messageDepth; }
 
     public Lineage getLineage() { return lineage; }
     public void setLineage(Lineage lineage) { this.lineage = lineage; }
@@ -459,6 +471,14 @@ public class ProcessInstance {
 
             if (definition.isUserTask(pointer) || definition.isCatchEvent(pointer) || isExternalServiceTask
                     || definition.isCallProcess(pointer)) {
+                String timerProblem = timerProblem(pointer);
+                if (timerProblem != null) {
+                    token.moveTo(pointer, ProcessToken.State.INCIDENT);
+                    incidents.add(new RuntimeIncident(token.id(), pointer,
+                            com.abada.engine.persistence.entity.IncidentEntity.Type.INVALID_TIMER,
+                            "timer '" + pointer + "': " + timerProblem));
+                    return;
+                }
                 if (missingCorrelationKey(pointer)) {
                     // Without a key the message could never be correlated: stop
                     // loudly instead of waiting forever.
@@ -534,6 +554,17 @@ public class ProcessInstance {
                 }
                 via = Via.of(firstFlow(pointer));
                 current = via == null ? null : via.flow().getTargetRef();
+            } else if (definition.getMessageSend(pointer) != null) {
+                String refused = sendMessage(definition.getMessageSend(pointer));
+                if (refused != null) {
+                    token.moveTo(pointer, ProcessToken.State.INCIDENT);
+                    incidents.add(new RuntimeIncident(token.id(), pointer,
+                            com.abada.engine.persistence.entity.IncidentEntity.Type.MESSAGE_NOT_SENT,
+                            "message-send '" + pointer + "' sent nothing: " + refused));
+                    return;
+                }
+                via = Via.of(firstFlow(pointer));
+                current = via == null ? null : via.flow().getTargetRef();
             } else if (definition.isExclusiveGateway(pointer)) {
                 GatewaySelector selector = new GatewaySelector();
                 GatewayMeta gw = definition.getGateways().get(pointer);
@@ -568,7 +599,13 @@ public class ProcessInstance {
                     ProcessToken waiting = newToken(child, ProcessToken.State.WAITING, token.id(),
                             token.scopeTokenId());
                     tokens.add(waiting);
-                    if (missingCorrelationKey(child)) {
+                    String timerProblem = timerProblem(child);
+                    if (timerProblem != null) {
+                        waiting.moveTo(child, ProcessToken.State.INCIDENT);
+                        incidents.add(new RuntimeIncident(waiting.id(), child,
+                                com.abada.engine.persistence.entity.IncidentEntity.Type.INVALID_TIMER,
+                                "timer '" + child + "': " + timerProblem));
+                    } else if (missingCorrelationKey(child)) {
                         waiting.moveTo(child, ProcessToken.State.INCIDENT);
                         incidents.add(new RuntimeIncident(waiting.id(), child,
                                 com.abada.engine.persistence.entity.IncidentEntity.Type.MISSING_CORRELATION_KEY,
@@ -629,6 +666,50 @@ public class ProcessInstance {
         variables.put(variable, iteration);
         token.setLoopCount(loop.headerId(), iteration);
         return true;
+    }
+
+    /** Why the timer at {@code activityId} has no due date, or null when it has one or is no timer. */
+    private String timerProblem(String activityId) {
+        EventMeta event = definition.getEvents().get(activityId);
+        if (event == null || event.type() != EventMeta.EventType.TIMER || event.timer() == null) return null;
+        try {
+            event.timer().dueAt(Instant.now(), variables);
+            return null;
+        } catch (TimerSpec.InvalidTimerException exception) {
+            return exception.getMessage();
+        }
+    }
+
+    /** Evaluates a {@code message-send} step; returns why nothing was sent, or null when it was. */
+    private String sendMessage(MessageSendMeta send) {
+        String key = null;
+        Map<String, Object> payload = new LinkedHashMap<>();
+        String evaluating = "correlation_key";
+        try {
+            if (send.correlationKey() != null) {
+                Object value = com.abada.engine.expression.WorkflowExpressions.compile(send.correlationKey())
+                        .evaluate(variables);
+                if (value == null || value.toString().isBlank()) return "correlation_key is empty";
+                key = value.toString();
+                if (key.length() > 255) return "correlation_key is longer than 255 characters";
+            }
+            for (Map.Entry<String, String> variable : send.variables().entrySet()) {
+                evaluating = "variable '" + variable.getKey() + "'";
+                payload.put(variable.getKey(), com.abada.engine.expression.WorkflowExpressions
+                        .compile(variable.getValue()).evaluate(variables));
+            }
+        } catch (RuntimeException exception) {
+            return evaluating + " could not be evaluated: " + exception.getMessage();
+        }
+        sentMessages.add(new SentMessage(send.id(), send.message(), key, payload, send.expiresAfter()));
+        return null;
+    }
+
+    /** Returns and clears the messages sent during advance(). */
+    public List<SentMessage> takeSentMessages() {
+        List<SentMessage> snapshot = List.copyOf(sentMessages);
+        sentMessages.clear();
+        return snapshot;
     }
 
     private boolean missingCorrelationKey(String activityId) {

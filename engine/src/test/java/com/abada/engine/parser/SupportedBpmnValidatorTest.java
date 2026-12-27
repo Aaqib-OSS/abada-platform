@@ -35,6 +35,41 @@ class SupportedBpmnValidatorTest {
     }
 
     @Test
+    void readsEventBasedGatewayFlowsWithoutTheOptionalOutgoingElements() {
+        String xml = eventGatewayModel("""
+                <bpmn:eventBasedGateway id="gw"/>
+                <bpmn:intermediateCatchEvent id="c1">
+                  <bpmn:messageEventDefinition messageRef="m1" />
+                </bpmn:intermediateCatchEvent>
+                <bpmn:intermediateCatchEvent id="c2">
+                  <bpmn:timerEventDefinition><bpmn:timeDuration>PT1H</bpmn:timeDuration></bpmn:timerEventDefinition>
+                </bpmn:intermediateCatchEvent>
+                """,
+                """
+                <bpmn:sequenceFlow id="f1" sourceRef="start" targetRef="gw"/>
+                <bpmn:sequenceFlow id="f2" sourceRef="gw" targetRef="c1"/>
+                <bpmn:sequenceFlow id="f3" sourceRef="gw" targetRef="c2"/>
+                <bpmn:sequenceFlow id="f4" sourceRef="c1" targetRef="end"/>
+                <bpmn:sequenceFlow id="f5" sourceRef="c2" targetRef="end"/>
+                """);
+
+        assertEquals(2, parse(xml).getEvents().size());
+    }
+
+    @Test
+    void namesACatchEventWithoutAMessageOrSignal() {
+        for (String kind : new String[] {"message", "signal"}) {
+            String xml = process("<bpmn:intermediateCatchEvent id=\"wait\"><bpmn:" + kind
+                            + "EventDefinition/></bpmn:intermediateCatchEvent>",
+                    "<bpmn:sequenceFlow id=\"f1\" sourceRef=\"start\" targetRef=\"wait\"/>"
+                            + "<bpmn:sequenceFlow id=\"f2\" sourceRef=\"wait\" targetRef=\"end\"/>");
+
+            ProcessEngineException error = assertThrows(ProcessEngineException.class, () -> parse(xml));
+            assertTrue(error.getMessage().contains("intermediateCatchEvent(wait)"), error.getMessage());
+        }
+    }
+
+    @Test
     void rejectsEventBasedGatewayWithASingleCatchChild() {
         String xml = eventGatewayModel("""
                 <bpmn:eventBasedGateway id="gw">

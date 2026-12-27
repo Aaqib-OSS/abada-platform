@@ -503,6 +503,18 @@ class SecurityAuthorizationContractTest {
         mvc.perform(get(stream).header("X-Auth-Request-User", "forged").header("X-Auth-Request-Groups", "abada-admin"))
                 .andExpect(status().isUnauthorized());
 
+        // Automatic starts: reading needs a project role, pausing the right to start processes.
+        String triggers = "/v1/projects/" + ProjectConstants.DEFAULT_PROJECT_ID + "/start-triggers";
+        mvc.perform(get(triggers)).andExpect(status().isUnauthorized());
+        mvc.perform(post(triggers + "/t/pause").header("Authorization", "Bearer expired"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(post(triggers + "/t/pause").header("X-Auth-Request-User", "forged")
+                        .header("X-Auth-Request-Groups", "abada-admin")).andExpect(status().isUnauthorized());
+        for (String token : List.of("deployer", "tasks", "operator", "worker", "insight-reviewer")) {
+            assertForbidden(post(triggers + "/t/pause"), token);
+            assertForbidden(post(triggers + "/t/resume"), token);
+        }
+
         String prices = "/v1/model-prices";
         String price = "{\"model\":\"m\",\"inputPerMillion\":1,\"outputPerMillion\":2}";
         mvc.perform(get(prices)).andExpect(status().isUnauthorized());

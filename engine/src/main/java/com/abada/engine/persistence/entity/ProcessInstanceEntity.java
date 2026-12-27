@@ -66,7 +66,11 @@ public class ProcessInstanceEntity {
     private int callDepth;
     @Column(name = "started_by_agent", columnDefinition = "TEXT")
     private String startedByAgent;
+    @Column(name = "message_depth", nullable = false)
+    private int messageDepth;
 
+    public int getMessageDepth() { return messageDepth; }
+    public void setMessageDepth(int value) { messageDepth = value; }
     public String getParentInstanceId() { return parentInstanceId; }
     public void setParentInstanceId(String value) { parentInstanceId = value; }
     public String getParentTokenId() { return parentTokenId; }

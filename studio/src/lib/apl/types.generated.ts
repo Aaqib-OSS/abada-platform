@@ -39,7 +39,8 @@ export type APLNode =
   | APLCallProcessNode
   | APLForEachNode
   | APLEntityAttachNode
-  | APLEntityCreateNode;
+  | APLEntityCreateNode
+  | APLMessageSendNode;
 /**
  * This interface was referenced by `APLDocument`'s JSON-Schema
  * via the `definition` "nodeId".
@@ -52,6 +53,37 @@ export type NodeId = string;
  * via the `definition` "nodeName".
  */
 export type NodeName = string;
+/**
+ * Starts an instance without a person: a message with this name, or a schedule (at, cron or every).
+ *
+ * This interface was referenced by `APLDocument`'s JSON-Schema
+ * via the `definition` "startTrigger".
+ */
+export type APLStartTrigger = StartTrigger & StartTrigger1;
+export type StartTrigger = {
+  [k: string]: unknown;
+};
+/**
+ * ISO-8601 date or date and time, with an offset (2027-01-25T09:00:00+01:00) or read in `timezone` (2027-01-25T09:00, 2027-01-25).
+ *
+ * This interface was referenced by `APLDocument`'s JSON-Schema
+ * via the `definition` "isoDateTime".
+ */
+export type IsoDateTime = string;
+/**
+ * Five fields: minute, hour, day of month, month, day of week. Example: 0 8 * * MON-FRI.
+ *
+ * This interface was referenced by `APLDocument`'s JSON-Schema
+ * via the `definition` "cron".
+ */
+export type Cron = string;
+/**
+ * IANA zone of `cron` and of a date without an offset, e.g. Africa/Kinshasa. UTC when left out.
+ *
+ * This interface was referenced by `APLDocument`'s JSON-Schema
+ * via the `definition` "timezone".
+ */
+export type Timezone = string;
 /**
  * Model id; the served schema lists this engine's allowed models as an enum.
  *
@@ -112,6 +144,16 @@ export type OnError =
  */
 export type IsoDuration = string;
 /**
+ * Waits for a duration, until a date, or until the next moment a cron expression matches.
+ *
+ * This interface was referenced by `APLDocument`'s JSON-Schema
+ * via the `definition` "timerNode".
+ */
+export type APLTimerNode = TimerNode & TimerNode1;
+export type TimerNode = {
+  [k: string]: unknown;
+};
+/**
  * This interface was referenced by `APLDocument`'s JSON-Schema
  * via the `definition` "nodeType".
  */
@@ -134,7 +176,8 @@ export type NodeType =
   | 'call-process'
   | 'for-each'
   | 'entity-attach'
-  | 'entity-create';
+  | 'entity-create'
+  | 'message-send';
 
 /**
  * Abada Process Language (APL) abada.io/v1. Owned by the engine; Studio types are generated from it.
@@ -240,7 +283,41 @@ export interface APLWebhookNode {
    */
   description?: string;
   next?: NodeRef;
+  /**
+   * What starts an instance besides a person or the API.
+   *
+   * @minItems 1
+   * @maxItems 20
+   */
+  triggers?: APLStartTrigger[];
   ui?: UiPosition;
+}
+export interface StartTrigger1 {
+  /**
+   * A message with this name starts an instance when no running instance waits for it with its key.
+   */
+  message?: string;
+  at?: IsoDateTime;
+  cron?: Cron;
+  /**
+   * Repeats at this interval, from PT1M.
+   */
+  every?: string;
+  /**
+   * ISO-8601 date or date and time, with an offset (2027-01-25T09:00:00+01:00) or read in `timezone` (2027-01-25T09:00, 2027-01-25).
+   */
+  from?: string;
+  /**
+   * How many starts in all, for `cron` and `every`; without end when left out.
+   */
+  times?: number;
+  timezone?: Timezone;
+  /**
+   * Fixed start variables of a schedule.
+   */
+  variables?: {
+    [k: string]: string | number | boolean;
+  };
 }
 /**
  * Studio canvas position; ignored by the engine.
@@ -748,6 +825,12 @@ export interface APLEventGatewayChild {
   description?: string;
   message?: string;
   duration?: IsoDuration;
+  /**
+   * A date (2027-01-25T09:00:00+01:00), or an expression that gives one, e.g. ${due_date}. A date in the past continues at once.
+   */
+  at?: string;
+  cron?: Cron;
+  timezone?: Timezone;
   signal?: string;
   next: NodeRef;
 }
@@ -768,11 +851,7 @@ export interface APLMessageCatchNode {
   loop?: Loop;
   ui?: UiPosition;
 }
-/**
- * This interface was referenced by `APLDocument`'s JSON-Schema
- * via the `definition` "timerNode".
- */
-export interface APLTimerNode {
+export interface TimerNode1 {
   id: NodeId;
   type: 'timer';
   name?: NodeName;
@@ -781,7 +860,16 @@ export interface APLTimerNode {
    */
   description?: string;
   next?: NodeRef;
-  duration: IsoDuration;
+  duration?: IsoDuration;
+  /**
+   * A date (2027-01-25T09:00:00+01:00), or an expression that gives one, e.g. ${due_date}. A date in the past continues at once.
+   */
+  at?: string;
+  /**
+   * Five fields: minute, hour, day of month, month, day of week. Example: 0 8 * * MON-FRI.
+   */
+  cron?: string;
+  timezone?: Timezone;
   loop?: Loop;
   ui?: UiPosition;
 }
@@ -973,6 +1061,39 @@ export interface APLEntityCreateNode {
    * List variable the entity is also added to; created when it does not exist yet. A loop uses it to gather several entities.
    */
   append_to?: string;
+  loop?: Loop;
+  ui?: UiPosition;
+}
+/**
+ * Sends a message to a process of the same project and continues at once: to the instance that waits for it with this key, otherwise to the processes it starts.
+ *
+ * This interface was referenced by `APLDocument`'s JSON-Schema
+ * via the `definition` "messageSendNode".
+ */
+export interface APLMessageSendNode {
+  id: NodeId;
+  type: 'message-send';
+  name?: NodeName;
+  /**
+   * What the step is for; also its name when `name` is left out.
+   */
+  description?: string;
+  next: NodeRef;
+  message: string;
+  /**
+   * Expression giving the correlationKey of the instance to reach, e.g. ${order_id}. Left out, the message can only start a process.
+   */
+  correlation_key?: string;
+  /**
+   * Receiver variable to an expression over this instance's variables. Nothing else is sent.
+   */
+  variables?: {
+    [k: string]: string | number | boolean;
+  };
+  /**
+   * ISO-8601 duration accepted by java.time.Duration (PT1H, P2D).
+   */
+  expires_after?: string;
   loop?: Loop;
   ui?: UiPosition;
 }

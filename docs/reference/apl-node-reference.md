@@ -50,7 +50,7 @@ BPMN *pattern* it replaces with a simpler, safer shape.
 
 | APL node | Studio palette | BPMN equivalent | What it replaces / notes |
 | --- | --- | --- | --- |
-| `webhook` | Start Event | Start Event (webhook trigger) | The process trigger — one per process |
+| `webhook` | Start Event | Start Event (none, message or timer) | The process trigger — one per process; its `triggers` start it on a message or a schedule |
 | `end` | End Event | End Event | — |
 | `agent` | AI Agent Node | Service Task (external task on `abada:agent`) | The "AI/LLM service task" pattern: probabilistic work as a durable external task |
 | `engine-task` | Engine Task | Service Task (external task on a worker topic) | Camunda external task / generic service task |
@@ -64,7 +64,8 @@ BPMN *pattern* it replaces with a simpler, safer shape.
 | `parallel` | Parallel Gateway | Parallel Gateway | BPMN parallel gateway (fork/join, all branches) |
 | `event-gateway` | Event Gateway | Event-Based Gateway | BPMN event-based gateway (first competing event wins, siblings cancelled) |
 | `message-catch` | Message Catch | Intermediate Catch Event (message) | BPMN message catch — wait for a correlated message |
-| `timer` | Timer Catch | Intermediate Catch Event (timer, duration form) | BPMN timer catch — wait for a duration |
+| `message-send` | Send Message | Send Task, message throw or message end event | Sends a message to a process of the same project |
+| `timer` | Timer Catch | Intermediate Catch Event (timer) | BPMN timer catch — wait for a duration, a date or a schedule |
 | `signal` | Signal Catch | Intermediate Catch Event (signal) | BPMN signal catch — wait for a broadcast |
 | `call-process` | Call Process | Call Activity (notation only) | A governed child process; BPMN `callActivity` itself is not imported |
 
@@ -111,7 +112,8 @@ instance's initial variables.
 **When to use it.** Every process needs exactly one. It is the node the flow
 begins at.
 
-**BPMN equivalent.** Start Event (webhook trigger). APL declares a single
+**BPMN equivalent.** Start Event, with message and timer definitions for its
+`triggers`. APL declares a single
 start node per process; the engine enforces this (a second `webhook` is a
 deployment error).
 
@@ -120,6 +122,14 @@ deployment error).
 | Property | Type | Required | What it does |
 | --- | --- | --- | --- |
 | `next` | nodeId | yes | The first executable step of the process. |
+| `triggers[]` | list | no | Messages and schedules that start an instance without a person. Since 1.3.0. |
+| `triggers[].message` | string | one per trigger | A message with this name starts an instance. |
+| `triggers[].at` | date | one per trigger | Starts once, at this date. |
+| `triggers[].cron` | string | one per trigger | Starts at each occurrence, e.g. `0 8 * * MON-FRI`. |
+| `triggers[].every` | duration | one per trigger | Starts at this interval, from `PT1M`; `from` gives the first date. |
+| `triggers[].timezone`, `times`, `variables` | — | no | Zone, total number of starts and fixed start variables of a schedule. |
+
+Triggers are paused, resumed and followed in **Operations → Automatic starts**.
 
 The webhook node itself has **no URL property** — the engine does not generate
 a per-process inbound URL. External applications start the process by calling
@@ -816,7 +826,7 @@ competing children are required.
 | --- | --- | --- | --- |
 | `events[].type` | `message-catch` \| `timer` \| `signal` | yes | What this child waits on. |
 | `events[].message` | string | message-catch | The message name. Correlated against the `correlationKey` variable. |
-| `events[].duration` | string | timer | ISO-8601 duration, e.g. `PT1H` (one hour). |
+| `events[].duration`, `at` or `cron` | string | timer | When the timer fires, as for the `timer` node, with an optional `timezone`. |
 | `events[].signal` | string | signal | The broadcast signal name. |
 | `events[].next` | nodeId | yes | The node that runs if **this** child wins the race. |
 
@@ -872,20 +882,23 @@ button in another app).
 
 ### 4.13 Timer Catch — `timer`
 
-**What it does.** Pauses the process for a fixed **duration**, then resumes.
-The wait is durable: the engine schedules a job and the process survives a
+**What it does.** Pauses the process for a **duration**, until a **date**, or
+until the next occurrence of a **schedule**, then resumes. The wait is durable: the engine schedules a job and the process survives a
 restart while waiting.
 
 **When to use it.** Time-based waits: "wait one hour", "give the human 24 h
-before escalating".
+before escalating", "remind on the due date", "go on the next working morning".
 
-**BPMN equivalent.** Intermediate Catch Event (timer, duration form).
+**BPMN equivalent.** Intermediate Catch Event (timer).
 
 **Properties.**
 
 | Property | Type | Required | What it does |
 | --- | --- | --- | --- |
-| `duration` | string | yes | ISO-8601 duration, e.g. `PT1H`, `PT30M`, `P1D`. Validated at deployment. |
+| `duration` | string | one of the three | ISO-8601 duration, e.g. `PT1H`, `PT30M`, `P1D`. Validated at deployment. |
+| `at` | date or expression | one of the three | A date (`2027-01-25T09:00:00+01:00`), or an expression giving one (`${due_date}`). A past date continues at once. |
+| `cron` | string | one of the three | The next occurrence, e.g. `0 9 * * MON-FRI`. |
+| `timezone` | string | no | Zone of `cron` and of a date without an offset; UTC when omitted. |
 | `next` | nodeId | yes | The node that runs when the timer fires. |
 
 **Example.**
@@ -927,6 +940,43 @@ instances — "the freeze is lifted", "it's GO time", "proceed to release".
   description: Wait for the go signal
   signal: proceed
   next: done
+```
+
+---
+
+### 4.15 Send Message — `message-send`
+
+**What it does.** Sends a **message** to another process of the project and goes
+on at once. The message resumes the instance waiting for its name and key, or
+starts the processes whose start declares it as a trigger. With no receiver yet,
+it waits for one until it expires.
+
+**When to use it.** Two processes that cooperate without one owning the other:
+an order tells the warehouse, the warehouse answers when it ships. To run a
+process and wait for its result, use `call-process`.
+
+**BPMN equivalent.** Send Task, Intermediate Throw Event or End Event (message).
+
+**Properties.**
+
+| Property | Type | Required | What it does |
+| --- | --- | --- | --- |
+| `message` | string | yes | The name of the message. |
+| `correlation_key` | expression | no | The `correlationKey` of the instance to reach. Without it, the message only starts processes. |
+| `variables` | map | no | The variables the receiver gets; nothing else is sent. |
+| `expires_after` | duration | no | How long it waits for a receiver; `P1D` by default. |
+| `next` | nodeId | yes | The next step. |
+
+**Example.**
+
+```yaml
+- id: sendOrder
+  type: message-send
+  message: order.placed
+  correlation_key: ${order_id}
+  variables:
+    reference: ${order_id}
+  next: waitShipped
 ```
 
 ---

@@ -72,10 +72,14 @@ export const instanceDurationMs = (instance: ProcessInstanceDTO): number => {
   return Math.max(0, end - start);
 };
 
-export const formatWhen = (iso: string): string =>
-  new Date(iso).toLocaleString(undefined, {
+/** A date and time; the year is shown when it is not the current one. */
+export const formatWhen = (iso: string): string => {
+  const date = new Date(iso);
+  return date.toLocaleString(undefined, {
+    ...(date.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }),
     month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
   });
+};
 
 /**
  * Recursively strips the engine's typed `{ value, type }` wrappers so the

@@ -1,5 +1,6 @@
 import React from 'react';
-import type { CallProcessConfig, EntityAttachConfig, EntityCreateConfig, ForEachConfig } from '@/types';
+import { Trash2 } from 'lucide-react';
+import type { CallProcessConfig, EntityAttachConfig, EntityCreateConfig, ForEachConfig, MessageSendConfig } from '@/types';
 import { useProjectEntityTypes } from '@/features/designer/form/projectEntityTypes';
 import type { EntityTypeModel } from '@/lib/entity/entityTypeModel';
 import { forEachProblem } from '@/lib/apl/agentFields';
@@ -229,5 +230,60 @@ export const CallProcessNodeEditor: React.FC<NodeEditorProps> = (props) => {
           ? 'A failed item is recorded and the others run to the end; then the error route is taken once. Without one an incident opens.'
           : 'Where the instance goes when the child fails or takes too long. Without a route an incident opens.'} />
     </>
+  );
+};
+
+/** Sending a message: its name, the key and the variables of whoever receives it, and how long it waits. */
+export const MessageSendEditor: React.FC<NodeEditorProps> = ({ node, issues, update }) => {
+  const config: MessageSendConfig = node.messageSendConfig ?? { message: '' };
+  const set = (patch: Partial<MessageSendConfig>) => update({ ...node, messageSendConfig: { ...config, ...patch } });
+  const variables = Object.entries(config.variables ?? {});
+  const save = (entries: [string, string][]) => set({ variables: entries.length ? Object.fromEntries(entries) : undefined });
+  return (
+    <Section id="message" title="Message to send"
+      issues={['message', 'correlation_key', 'variables', 'expires_after'].flatMap((key) => issuesAt(issues, key))}
+      summary="The process goes on at once. An instance waiting for this message with this key resumes; when none waits, each process that starts on this message starts.">
+      <Field label="Message name" apl="message" issues={issuesAt(issues, 'message')}>
+        <input aria-label="Message name" value={config.message} placeholder="order.placed" className={MONO_INPUT}
+          onChange={(e) => set({ message: e.target.value })} />
+      </Field>
+      <Field label="Key of the receiver" apl="correlation_key" issues={issuesAt(issues, 'correlation_key')}
+        help="An expression. The receiver waits with the same value in its correlationKey. Leave it empty for a message that only starts processes.">
+        <input aria-label="Key of the receiver" value={config.correlationKey ?? ''} placeholder="${order_id}" className={MONO_INPUT}
+          onChange={(e) => set({ correlationKey: e.target.value || undefined })} />
+      </Field>
+      <Field label="What it carries" apl="variables" issues={issuesAt(issues, 'variables')}
+        help="Variable of the receiver, and the expression that fills it from this process.">
+        <div className="space-y-1.5">
+          {variables.map(([name, expression], index) => (
+            <div key={index} className="flex items-center gap-1.5">
+              <input aria-label={`Variable ${index + 1}`} value={name} placeholder="amount" className={MONO_INPUT}
+                onChange={(e) => {
+                  // Two lines cannot fill the same variable: a name already used is not taken.
+                  const next = e.target.value.trim();
+                  if (variables.some(([other], i) => i !== index && other === next)) return;
+                  save(variables.map((entry, i) => (i === index ? [next, entry[1]] : entry)));
+                }} />
+              <input aria-label={`Expression of variable ${index + 1}`} value={expression} placeholder="${amount}" className={MONO_INPUT}
+                onChange={(e) => save(variables.map((entry, i) => (i === index ? [entry[0], e.target.value] : entry)))} />
+              <button type="button" aria-label={`Remove variable ${index + 1}`} title="Remove this variable"
+                onClick={() => save(variables.filter((_, i) => i !== index))}
+                className="shrink-0 rounded-lg border border-desert-rose/30 p-1.5 text-desert-rose transition-colors hover:bg-desert-rose/15">
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          ))}
+          <button type="button" disabled={variables.some(([name]) => !name)} onClick={() => save([...variables, ['', '']])}
+            className="w-full rounded-lg border border-hairline bg-charcoal py-1.5 text-[11px] font-semibold text-linen transition-colors hover:border-saffron disabled:opacity-50">
+            Add a variable
+          </button>
+        </div>
+      </Field>
+      <Field label="Waits for a receiver at most" apl="expires_after" issues={issuesAt(issues, 'expires_after')}
+        help="ISO-8601 duration, one day by default. The history of this instance says when nobody received it.">
+        <input aria-label="Waits for a receiver at most" value={config.expiresAfter ?? ''} placeholder="P1D" className={MONO_INPUT}
+          onChange={(e) => set({ expiresAfter: e.target.value || undefined })} />
+      </Field>
+    </Section>
   );
 };

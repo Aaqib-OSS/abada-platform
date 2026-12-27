@@ -221,6 +221,19 @@ opens its own instance page. The same tree is available from
 `GET /api/v1/projects/$PROJECT_ID/instances/$INSTANCE_ID/lineage`. Cancelling
 an instance cancels the processes it called that are still running.
 
+## Automatic starts
+
+**Automatic starts** in Operations lists the messages and schedules that start
+the project's processes: the next start, the last one with a link to its
+instance, and why the last start failed. Operators and Owners can **Pause** a
+trigger and **Resume** it. A paused schedule does not catch up
+what it missed: it goes on with the next occurrence.
+
+A start that fails is tried three times, a minute apart, then skipped until the
+next occurrence. After a stop of the engine, a schedule that missed several
+occurrences starts one instance and keeps its rhythm. The engine looks for due
+starts once a minute by default (`abada.jobs.poll-interval-ms`).
+
 ## Instance actions
 
 | Action | In Studio | Effect |
@@ -250,6 +263,8 @@ instance — other branches, timers — keeps going.
 | `MISSING_CORRELATION_KEY` | A message wait has no `correlationKey` value | Set the variable, then retry |
 | `ENTITY_NOT_ATTACHED` | An `entity-attach` step found no entity with its key, or the entity was erased or fails its integrity check | Correct the variable that gives the key, then retry |
 | `ENTITY_NOT_CREATED` | An `entity-create` step could not sign its entity: a value breaks the Entity Type, or its key already exists | Correct the variables the message names, then retry |
+| `INVALID_TIMER` | A timer step computed something that is not a date | Correct the variable, then retry |
+| `MESSAGE_NOT_SENT` | A `message-send` step could not evaluate its key or a variable | Correct the variable the message names, then retry |
 | `CHILD_FAILED` | A called process failed, was cancelled, or could not start (inputs, depth) and the call step has no `on_error` | Look at the child (it is linked from the instance), fix the cause, then retry: a new child starts |
 | `TOOL_OUTCOME_UNKNOWN` | An agent write was interrupted and its tool server takes no idempotency key, so it may or may not have happened | Check the target system, then confirm: **It happened** or **It did not happen**. The agent resumes with that fact; the write is never re-sent blindly |
 

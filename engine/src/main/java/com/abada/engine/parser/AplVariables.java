@@ -151,6 +151,20 @@ final class AplVariables {
         definition.getEntityCreates().values().forEach(create -> create.mapping().forEach((field, expression) ->
                 check(create.id(), identifiers(expression), "field '" + field + "'", declared, nodes, predecessors,
                         pointerById, reported, warnings)));
+        definition.getMessageSends().values().forEach(send -> {
+            if (send.correlationKey() != null) {
+                check(send.id(), identifiers(send.correlationKey()), "correlation_key", declared, nodes, predecessors,
+                        pointerById, reported, warnings);
+            }
+            send.variables().forEach((name, expression) -> check(send.id(), identifiers(expression),
+                    "variable '" + name + "'", declared, nodes, predecessors, pointerById, reported, warnings));
+        });
+        definition.getEvents().values().forEach(event -> {
+            if (event.timer() == null || event.timer().kind() != com.abada.engine.core.model.TimerSpec.Kind.AT
+                    || com.abada.engine.core.model.TimerSpec.isDate(event.timer().value())) return;
+            check(event.id(), identifiers(event.timer().value()), "at", declared, nodes, predecessors, pointerById,
+                    reported, warnings);
+        });
         definition.getAllAgentRoutes().forEach((nodeId, routes) -> {
             // A route's when reads the agent's own result besides what earlier steps wrote.
             String result = nodes.containsKey(nodeId)

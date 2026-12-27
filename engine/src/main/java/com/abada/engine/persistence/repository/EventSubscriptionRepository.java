@@ -39,10 +39,10 @@ public interface EventSubscriptionRepository extends JpaRepository<EventSubscrip
     @Query("SELECT s FROM EventSubscriptionEntity s WHERE s.eventType = :type "
             + "AND s.eventName = :eventName AND s.correlationKey = :correlationKey "
             + "AND s.consumedAt IS NULL AND EXISTS (SELECT i.id FROM ProcessInstanceEntity i "
-            + "WHERE i.id = s.processInstanceId AND i.projectId = :projectId)")
-    Optional<EventSubscriptionEntity> findProjectMessage(@Param("projectId") String projectId,
+            + "WHERE i.id = s.processInstanceId AND i.projectId = :projectId) ORDER BY s.createdAt, s.id")
+    List<EventSubscriptionEntity> findProjectMessages(@Param("projectId") String projectId,
             @Param("type") EventSubscriptionEntity.Type type, @Param("eventName") String eventName,
-            @Param("correlationKey") String correlationKey);
+            @Param("correlationKey") String correlationKey, org.springframework.data.domain.Limit limit);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT s FROM EventSubscriptionEntity s WHERE s.eventType = :type "

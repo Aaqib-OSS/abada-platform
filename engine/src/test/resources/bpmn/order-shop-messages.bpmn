@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:abada="https://abada.io/schema/bpmn"
+    id="defs" targetNamespace="http://abada.io/test">
+  <bpmn:message id="placed" name="order.placed"/>
+  <bpmn:message id="shipped" name="order.shipped"/>
+  <bpmn:process id="order-shop-bpmn" name="Order shop" isExecutable="true">
+    <bpmn:startEvent id="ordered"/>
+    <bpmn:sendTask id="sendOrder" name="Send the order" messageRef="placed" abada:messageVariables="quantity"/>
+    <bpmn:intermediateCatchEvent id="waitShipped" name="Order shipped">
+      <bpmn:messageEventDefinition messageRef="shipped"/>
+    </bpmn:intermediateCatchEvent>
+    <bpmn:endEvent id="done"/>
+    <bpmn:sequenceFlow id="f1" sourceRef="ordered" targetRef="sendOrder"/>
+    <bpmn:sequenceFlow id="f2" sourceRef="sendOrder" targetRef="waitShipped"/>
+    <bpmn:sequenceFlow id="f3" sourceRef="waitShipped" targetRef="done"/>
+  </bpmn:process>
+</bpmn:definitions>

@@ -1,0 +1,34 @@
+version: abada.io/v1
+metadata:
+  name: Order Shop
+  description: Sends each order to the warehouse process and waits until it is shipped
+flow:
+  entry: ordered
+  nodes:
+    - id: ordered
+      type: webhook
+      next: sendOrder
+    - id: sendOrder
+      type: message-send
+      description: Send the order to the warehouse
+      message: order.placed
+      correlation_key: ${order_id}
+      variables:
+        reference: ${order_id}
+        quantity: ${items * 2}
+      expires_after: PT2H
+      next: keepKey
+    - id: keepKey
+      type: script
+      description: Wait under the order number
+      format: javascript
+      script: |
+        variables.put("correlationKey", variables.order_id);
+      next: shipped
+    - id: shipped
+      type: message-catch
+      description: Wait until the order is shipped
+      message: order.shipped
+      next: done
+    - id: done
+      type: end

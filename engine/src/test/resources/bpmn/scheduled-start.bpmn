@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:abada="https://abada.io/schema/bpmn"
+    id="defs" targetNamespace="http://abada.io/test">
+  <bpmn:process id="scheduled-bpmn" name="Scheduled" isExecutable="true">
+    <bpmn:startEvent id="planned" name="Planned">
+      <bpmn:timerEventDefinition abada:timezone="Europe/Paris">
+        <bpmn:timeCycle>0 0 8 ? * MON-FRI</bpmn:timeCycle>
+      </bpmn:timerEventDefinition>
+      <bpmn:timerEventDefinition><bpmn:timeCycle>R3/2027-01-04T06:00:00Z/PT2H</bpmn:timeCycle></bpmn:timerEventDefinition>
+      <bpmn:timerEventDefinition><bpmn:timeDate>2099-01-25T09:00:00Z</bpmn:timeDate></bpmn:timerEventDefinition>
+    </bpmn:startEvent>
+    <bpmn:intermediateCatchEvent id="untilDue" name="Due date">
+      <bpmn:timerEventDefinition abada:timezone="Europe/Paris"><bpmn:timeDate>${due_date}</bpmn:timeDate></bpmn:timerEventDefinition>
+    </bpmn:intermediateCatchEvent>
+    <bpmn:endEvent id="done"/>
+    <bpmn:sequenceFlow id="f1" sourceRef="planned" targetRef="untilDue"/>
+    <bpmn:sequenceFlow id="f2" sourceRef="untilDue" targetRef="done"/>
+  </bpmn:process>
+</bpmn:definitions>

@@ -117,9 +117,21 @@ public class DatabaseTestHelper {
         this.gitLinks = gitLinks;
     }
 
+    private com.abada.engine.persistence.repository.StartTriggerRepository startTriggers;
+    private com.abada.engine.persistence.repository.ProcessMessageRepository processMessages;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setMessaging(com.abada.engine.persistence.repository.StartTriggerRepository startTriggers,
+            com.abada.engine.persistence.repository.ProcessMessageRepository processMessages) {
+        this.startTriggers = startTriggers;
+        this.processMessages = processMessages;
+    }
+
     @Transactional
     public void cleanup() {
         gitLinks.deleteAll();
+        startTriggers.deleteAll();
+        processMessages.deleteAll();
         projectProcessDocumentRepository.deleteAll();
         insightProposalReviewRepository.deleteAll();
         insightProposalRepository.deleteAll();

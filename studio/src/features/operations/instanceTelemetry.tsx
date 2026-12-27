@@ -23,13 +23,14 @@ import {
   Workflow,
   XCircle,
   Zap,
+  Send,
 } from 'lucide-react';
 import { ActivityHistoryDTO, ProjectJob } from '@/api/engine';
 import { ErrorDetailsDialog } from '@/features/operations/ErrorDetailsDialog';
 import { failureOf, type FailureContext } from '@/lib/run/errorReport';
 import { WorkflowFile, toolRefOf } from '@/types';
 import { AgentStepEvidence } from '@/api/evidence';
-import { aggregateNodeTelemetry, boundarySummary, entityReadLabel, eventMeta } from '@/lib/run/instanceDetail';
+import { aggregateNodeTelemetry, boundarySummary, entityReadLabel, eventMeta, messageFact } from '@/lib/run/instanceDetail';
 import { formatDuration, humanize, unwrapVariable } from '@/lib/run/instanceFormat';
 import { decisionOf, type TrailDecision } from '@/lib/run/auditTrail';
 import { outputColumns } from '@/components/inspector/decisionTable';
@@ -65,6 +66,9 @@ export const EVENT_ICON: Record<string, React.ElementType> = {
   TASK_UNCLAIMED: UserCheck,
   TASK_COMPLETED: UserCheck,
   TASK_FAILED: UserCheck,
+  MESSAGE_SENT: Send,
+  MESSAGE_DELIVERED: Send,
+  MESSAGE_EXPIRED: Send,
   TIMER_JOB_COMPLETED: Clock,
   TIMER_JOB_FAILED: Clock,
   EXTERNAL_TASK_LOCKED: Zap,
@@ -219,6 +223,7 @@ export const NodeIcon: React.FC<{ type: WorkflowFile['nodes'][number]['type']; s
     case 'script': return <Code2 className="h-4 w-4 text-mineral-teal" />;
     case 'entity-attach': return <Database className="h-4 w-4 text-sage-green" />;
     case 'entity-create': return <DatabaseZap className="h-4 w-4 text-sage-green" />;
+    case 'message-send': return <Send className="h-4 w-4 text-saffron" />;
     case 'human': return <UserCheck className="h-4 w-4 text-desert-rose" />;
     case 'dmn': return <Table className="h-4 w-4 text-mineral-teal" />;
     case 'gateway': return subtype === 'parallel'
@@ -420,6 +425,24 @@ export const NodeTelemetry: React.FC<{
           {nodeEvents.filter((event) => event.eventType === 'ENTITY_ATTACHED').map((event) => (
             <InfoRow key={event.id} label="Read">
               <span className="font-mono">{entityReadLabel(event)}</span>
+            </InfoRow>
+          ))}
+        </div>
+      )}
+
+      {/* Message sent by this step */}
+      {node.type === 'message-send' && (
+        <div className="rounded-xl border border-saffron/30 bg-charcoal p-3">
+          <div className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-saffron">
+            <Send className="h-3.5 w-3.5" /> Message sent
+          </div>
+          <InfoRow label="Message"><span className="font-mono">{node.messageSendConfig?.message}</span></InfoRow>
+          {node.messageSendConfig?.correlationKey && (
+            <InfoRow label="Key"><span className="font-mono">{node.messageSendConfig.correlationKey}</span></InfoRow>
+          )}
+          {nodeEvents.filter((event) => event.eventType.startsWith('MESSAGE_')).map((event) => (
+            <InfoRow key={event.id} label={eventMeta(event.eventType).label}>
+              <span className="font-mono">{messageFact(event)}</span>
             </InfoRow>
           ))}
         </div>

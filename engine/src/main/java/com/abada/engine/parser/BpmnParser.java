@@ -183,28 +183,7 @@ public class BpmnParser {
 
             Map<String, EventMeta> events = new HashMap<>();
             for (IntermediateCatchEvent event : model.getModelElementsByType(IntermediateCatchEvent.class)) {
-                if (!event.getEventDefinitions().isEmpty()) {
-                    EventDefinition eventDefinition = event.getEventDefinitions().iterator().next();
-
-                    if (eventDefinition instanceof MessageEventDefinition) {
-                        MessageEventDefinition messageEventDef = (MessageEventDefinition) eventDefinition;
-                        String messageName = messageEventDef.getMessage().getName();
-                        events.put(event.getId(), new EventMeta(event.getId(), event.getName(),
-                                EventMeta.EventType.MESSAGE, messageName));
-                    } else if (eventDefinition instanceof TimerEventDefinition) {
-                        TimerEventDefinition timerEventDef = (TimerEventDefinition) eventDefinition;
-                        if (timerEventDef.getTimeDuration() != null) {
-                            String duration = timerEventDef.getTimeDuration().getTextContent();
-                            events.put(event.getId(),
-                                    new EventMeta(event.getId(), event.getName(), EventMeta.EventType.TIMER, duration));
-                        }
-                    } else if (eventDefinition instanceof SignalEventDefinition) {
-                        SignalEventDefinition signalEventDef = (SignalEventDefinition) eventDefinition;
-                        String signalName = signalEventDef.getSignal().getName();
-                        events.put(event.getId(),
-                                new EventMeta(event.getId(), event.getName(), EventMeta.EventType.SIGNAL, signalName));
-                    }
-                }
+                events.put(event.getId(), BpmnEvents.wait(event));
             }
 
             Map<String, Object> endEvents = new HashMap<>();
@@ -237,12 +216,26 @@ public class BpmnParser {
             ParsedProcessDefinition definition = new ParsedProcessDefinition(id, name, documentation, startEventId,
                     userTasks, serviceTasks, scriptTasks, decisionTables, flows, gateways, events, endEvents, rawXml,
                     candidateStarterGroups, candidateStarterUsers);
-            return definition.withLoops(loops(model)).withBoundaries(boundaries);
+            StartEvent start = model.getModelElementsByType(StartEvent.class).iterator().next();
+            List<StartTriggerMeta> triggers = BpmnEvents.startTriggers(start);
+            return definition.withLoops(loops(model)).withBoundaries(boundaries).withStartTriggers(triggers)
+                    .withMessageSends(messageSends(model, triggers));
 
         } catch (RuntimeException e) {
             throw e;
         } catch (Exception e) {
             throw new RuntimeException("Failed to parse BPMN", e);
+        }
+    }
+
+    private static Map<String, MessageSendMeta> messageSends(BpmnModelInstance model,
+            List<StartTriggerMeta> triggers) {
+        try {
+            return BpmnEvents.messageSends(model, triggers);
+        } catch (BpmnEvents.UnsupportedEventException exception) {
+            throw BpmnValidationException.single(new BpmnValidationIssue(BpmnErrorCodes.UNSUPPORTED_ELEMENT,
+                    ValidationSeverity.ERROR, exception.getMessage(), null, null, null, null,
+                    "Give the two messages different names."));
         }
     }
 

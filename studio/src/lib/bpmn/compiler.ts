@@ -9,6 +9,19 @@ const renderValue = (value: APLValue): string => {
   return String(value);
 };
 
+interface Schedule { duration?: string; at?: string; cron?: string; every?: string; from?: string; times?: number; timezone?: string }
+
+/** A timer as BPMN: `timeDuration`, `timeDate` or `timeCycle` (cron, or `R[n]/[start/]interval`). */
+function timerDefinition(timer: Schedule) {
+  const zone = timer.timezone ? { '@_abada:timezone': timer.timezone } : {};
+  if (timer.at) return { ...zone, 'bpmn:timeDate': timer.at };
+  if (timer.cron) return { ...zone, 'bpmn:timeCycle': timer.cron };
+  if (timer.every) {
+    return { ...zone, 'bpmn:timeCycle': [`R${timer.times ?? ''}`, timer.from, timer.every].filter(Boolean).join('/') };
+  }
+  return { 'bpmn:timeDuration': timer.duration };
+}
+
 /**
  * Compiles APL YAML back down into strict executable BPMN 2.0 XML
  * for the Abada Engine.
@@ -39,14 +52,25 @@ export function compileAPLToBPMN(apl: APLDocument): string {
     }
 
     switch (node.type) {
-      case 'webhook':
+      case 'webhook': {
+        const triggers = node.triggers ?? [];
+        const started = triggers.flatMap((trigger, index) => {
+          if (!trigger.message) return [];
+          const id = `Message_${node.id}_${index}`;
+          messages.push({ '@_id': id, '@_name': trigger.message });
+          return [{ '@_messageRef': id }];
+        });
+        const schedules = triggers.filter((trigger) => !trigger.message).map(timerDefinition);
         return {
           'bpmn:startEvent': {
             '@_id': node.id,
             '@_name': node.description || 'Start',
+            ...(started.length ? { 'bpmn:messageEventDefinition': started } : {}),
+            ...(schedules.length ? { 'bpmn:timerEventDefinition': schedules } : {}),
             'bpmn:outgoing': `Flow_${node.id}_${node.next}`
           }
         };
+      }
       case 'end':
         return {
           'bpmn:endEvent': {
@@ -148,11 +172,21 @@ export function compileAPLToBPMN(apl: APLDocument): string {
           'bpmn:intermediateCatchEvent': {
             '@_id': node.id,
             '@_name': node.description || 'Timer',
-            'bpmn:timerEventDefinition': {
-              'bpmn:timeDuration': node.duration
-            }
+            'bpmn:timerEventDefinition': timerDefinition(node)
           }
         };
+      case 'message-send': {
+        const messageDefId = `Message_${node.id}`;
+        messages.push({ '@_id': messageDefId, '@_name': node.message });
+        return {
+          'bpmn:sendTask': {
+            '@_id': node.id,
+            '@_name': node.description || 'Send Message',
+            '@_messageRef': messageDefId,
+            '@_abada:correlationKey': node.correlation_key ?? 'none',
+          }
+        };
+      }
       case 'signal': {
         const signalDefId = `Signal_${node.id}`;
         signals.push({ '@_id': signalDefId, '@_name': node.signal });
@@ -272,6 +306,9 @@ export function compileAPLToBPMN(apl: APLDocument): string {
           description?: string;
           message?: string;
           duration?: string;
+          at?: string;
+          cron?: string;
+          timezone?: string;
           signal?: string;
           next: string;
         }[] };
@@ -302,9 +339,7 @@ export function compileAPLToBPMN(apl: APLDocument): string {
               'bpmn:intermediateCatchEvent': {
                 '@_id': childId,
                 '@_name': child.description || 'Timer',
-                'bpmn:timerEventDefinition': {
-                  'bpmn:timeDuration': child.duration
-                }
+                'bpmn:timerEventDefinition': timerDefinition(child)
               }
             });
           } else if (child.type === 'signal') {

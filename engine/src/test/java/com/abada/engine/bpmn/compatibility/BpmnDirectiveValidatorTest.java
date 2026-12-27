@@ -35,6 +35,27 @@ class BpmnDirectiveValidatorTest {
                 .isInstanceOf(BpmnValidationException.class);
     }
 
+    @Test void acceptsTheCamundaExternalTaskTypeButNoOtherType() {
+        assertThat(parseService("camunda:type=\"external\" camunda:topic=\"charge\"").report().issues()).isEmpty();
+
+        assertThatThrownBy(() -> parseService("camunda:type=\"connector\" camunda:topic=\"charge\""))
+                .isInstanceOf(BpmnValidationException.class).hasMessageContaining("camunda:type");
+        assertThatThrownBy(() -> parseService("camunda:type=\"external\""))
+                .isInstanceOf(BpmnValidationException.class).hasMessageContaining("camunda:type");
+    }
+
+    private BpmnParseResult parseService(String directives) {
+        String xml = """
+            <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
+              xmlns:camunda="http://camunda.org/schema/1.0/bpmn" targetNamespace="test">
+              <bpmn:process id="p"><bpmn:startEvent id="s"/><bpmn:serviceTask id="t" %s/><bpmn:endEvent id="e"/>
+              <bpmn:sequenceFlow id="a" sourceRef="s" targetRef="t"/><bpmn:sequenceFlow id="b" sourceRef="t" targetRef="e"/>
+              </bpmn:process></bpmn:definitions>
+            """.formatted(directives);
+        return new BpmnParser().parseDetailed(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)),
+                BpmnParseOptions.defaults());
+    }
+
     private BpmnParseResult parse(String directive, BpmnParseOptions options) {
         String xml = """
             <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"

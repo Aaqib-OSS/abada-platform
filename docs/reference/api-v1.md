@@ -187,7 +187,9 @@ Each `IncidentDTO` has `id`, `projectId`, `processInstanceId`, `tokenId`,
 (`RETRIED`, `INSTANCE_CANCELLED`, `INSTANCE_FAILED`). Types are
 `LOOP_EXHAUSTED`, `MISSING_CORRELATION_KEY`, `ENTITY_NOT_ATTACHED` (an
 `entity-attach` step could not read its entity), `ENTITY_NOT_CREATED` (an
-`entity-create` step could not seal its entity) and `WORK_FAILED` (task work failed
+`entity-create` step could not seal its entity), `INVALID_TIMER` (a timer computed
+no date), `MESSAGE_NOT_SENT` (a `message-send` step could not evaluate its key or
+variables) and `WORK_FAILED` (task work failed
 its last attempt, or a user task was failed, with no `on_error`). An incident
 is opened in the same transaction as the state change that caused it.
 
@@ -208,6 +210,24 @@ override applies to that task only.
 `POST /api/v1/projects/{projectId}/jobs/{jobId}/retries` accept the same
 optional `model` and `reason` next to `retries`, and resolve the job's open
 `WORK_FAILED` incident. A completed or cancelled job cannot be retried (`400`).
+
+## Messages and automatic starts
+
+`POST /api/v1/projects/{projectId}/events/messages` with `{ messageName,
+correlationKey, variables }` resumes the instance waiting for the message. Since
+1.3.0, when none waits, it starts every process of the project that declares the
+message in its start `triggers`. It answers `202` in every case, also when nobody
+takes the message, and honours `Idempotency-Key`.
+
+| Endpoint | Who | Result |
+| --- | --- | --- |
+| `GET /api/v1/projects/{projectId}/start-triggers` | project viewers, maintainers, operators, reviewers and owners | the messages and schedules that start the project's processes |
+| `POST .../start-triggers/{triggerId}/pause` and `.../resume` | project operators and owners with `process:control` | the trigger; repeating the call changes nothing |
+
+A trigger is `{ id, processKey, type, messageName, at, cron, every, timezone,
+nextStartAt, remainingStarts, paused, lastStartedAt, lastInstanceId, lastError,
+lastErrorAt }`, with `type` `MESSAGE` or `TIMER`. Rules:
+[runtime semantics](runtime-semantics.md#automatic-starts).
 
 ## Project-scoped APL authoring
 

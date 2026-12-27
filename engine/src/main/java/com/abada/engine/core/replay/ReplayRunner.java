@@ -303,6 +303,8 @@ public final class ReplayRunner {
         }
         instance.takeEntityReads();
         instance.takeParked();
+        // A replay never sends: the messages the walk produced are dropped here.
+        instance.takeSentMessages();
         instance.takeLoopExhaustions();
         instance.takeFlowsTaken();
     }

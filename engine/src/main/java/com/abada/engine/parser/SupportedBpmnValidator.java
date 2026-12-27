@@ -14,7 +14,13 @@ public final class SupportedBpmnValidator {
     public static void validate(BpmnModelInstance model) {
         List<String> unsupported = new ArrayList<>();
         for (FlowNode node : model.getModelElementsByType(FlowNode.class)) {
-            if (!isSupported(node)) unsupported.add(node.getElementType().getTypeName() + "(" + node.getId() + ")");
+            String owner = node.getElementType().getTypeName() + "(" + node.getId() + ")";
+            if (!isSupported(node)) {
+                unsupported.add(owner);
+            } else {
+                String problem = BpmnEvents.problem(node);
+                if (problem != null) unsupported.add(owner + ": " + problem);
+            }
         }
         for (ServiceTask task : model.getModelElementsByType(ServiceTask.class)) {
             boolean embedded = task.getCamundaClass() != null && !task.getCamundaClass().isBlank();
@@ -43,13 +49,14 @@ public final class SupportedBpmnValidator {
             if (problem != null) unsupported.add("boundaryEvent(" + boundary.getId() + "): " + problem);
         }
         for (EventBasedGateway gateway : model.getModelElementsByType(EventBasedGateway.class)) {
-            if (gateway.getOutgoing().size() < 2) {
+            List<SequenceFlow> outgoing = flowsFrom(gateway);
+            if (outgoing.size() < 2) {
                 unsupported.add("eventBasedGateway(" + gateway.getId()
                         + "): at least two outgoing catch events are required");
             }
-            for (SequenceFlow flow : gateway.getOutgoing()) {
+            for (SequenceFlow flow : outgoing) {
                 FlowNode target = flow.getTarget();
-                if (!(target instanceof IntermediateCatchEvent) || !isSupported(target)) {
+                if (!(target instanceof IntermediateCatchEvent) || BpmnEvents.problem(target) != null) {
                     unsupported.add("eventBasedGateway(" + gateway.getId()
                             + "): every outgoing flow must end at a supported catch event");
                 }
@@ -92,28 +99,23 @@ public final class SupportedBpmnValidator {
     }
 
     /**
-     * Sequence flows leaving a boundary event, read from their {@code sourceRef}:
+     * Sequence flows leaving a node, read from their {@code sourceRef}:
      * modelers do not always write the redundant {@code <bpmn:outgoing>} children.
      */
-    static List<SequenceFlow> flowsFrom(BoundaryEvent boundary) {
-        return boundary.getModelInstance().getModelElementsByType(SequenceFlow.class).stream()
-                .filter(flow -> flow.getSource() == boundary).toList();
+    static List<SequenceFlow> flowsFrom(FlowNode node) {
+        return node.getModelInstance().getModelElementsByType(SequenceFlow.class).stream()
+                .filter(flow -> flow.getSource() == node).toList();
     }
 
     private static boolean isSupported(FlowNode node) {
-        if (node instanceof StartEvent start) return start.getEventDefinitions().isEmpty();
-        if (node instanceof EndEvent end) return end.getEventDefinitions().isEmpty();
+        // What their definitions may be is checked by BpmnEvents.
+        if (node instanceof StartEvent || node instanceof EndEvent || node instanceof IntermediateCatchEvent
+                || node instanceof IntermediateThrowEvent || node instanceof SendTask) return true;
         if (node instanceof UserTask || node instanceof ServiceTask || node instanceof ScriptTask
                 || node instanceof BusinessRuleTask) return true;
         if (node instanceof ExclusiveGateway || node instanceof InclusiveGateway || node instanceof ParallelGateway) return true;
         if (node instanceof EventBasedGateway) return true;
         if (node instanceof BoundaryEvent boundary) return boundaryProblem(boundary) == null;
-        if (node instanceof IntermediateCatchEvent event) {
-            if (event.getEventDefinitions().size() != 1) return false;
-            EventDefinition definition = event.getEventDefinitions().iterator().next();
-            if (definition instanceof TimerEventDefinition timer) return timer.getTimeDuration() != null;
-            return definition instanceof MessageEventDefinition || definition instanceof SignalEventDefinition;
-        }
         return false;
     }
 }

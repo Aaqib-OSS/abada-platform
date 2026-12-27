@@ -15,7 +15,8 @@ import {
   Database, DatabaseZap,
   Clock,
   GripVertical,
-  Workflow
+  Workflow,
+  Send,
 } from 'lucide-react';
 
 interface SimulationPanelProps {
@@ -86,6 +87,8 @@ export const SimulationPanel: React.FC<SimulationPanelProps> = ({
         return <Database className="w-3.5 h-3.5 text-sage-green" />;
       case 'entity-create':
         return <DatabaseZap className="w-3.5 h-3.5 text-sage-green" />;
+      case 'message-send':
+        return <Send className="w-3.5 h-3.5 text-saffron" />;
       case 'gateway':
         return <GitFork className="w-3.5 h-3.5 text-saffron" />;
       case 'event':

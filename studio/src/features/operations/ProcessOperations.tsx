@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Database, History } from 'lucide-react';
+import { CalendarClock, Database, History } from 'lucide-react';
 import { EngineAPI, IncidentDTO, ProcessDefinitionDTO, ProcessInstanceDTO } from '@/api/engine';
 import { Drawer, TooltipProvider } from '@/components/ui';
 import { useInstanceEvents } from '@/hooks/useInstanceEvents';
@@ -8,6 +8,7 @@ import { deriveBusinessLabel, humanize, statusOf } from '@/lib/run/instanceForma
 import { IncidentsPanel } from './IncidentsPanel';
 import { VersionsPanel } from './VersionsPanel';
 import { EntitiesPanel } from './EntitiesPanel';
+import { StartTriggersPanel } from './StartTriggersPanel';
 import { VariablesPanel } from './VariablesPanel';
 import { ConfirmDialog, ConfirmRequest } from './ConfirmDialog';
 import { OperationsToast } from './OperationsToast';
@@ -48,7 +49,7 @@ export const ProcessOperations: React.FC<{
   const [filters, setFilters] = useState<OverviewFilters>(remembered.filters);
   const [definitions, setDefinitions] = useState<ProcessDefinitionDTO[]>([]);
   const [liveTick, setLiveTick] = useState(0);
-  const [drawer, setDrawer] = useState<'incidents' | 'versions' | 'entities' | null>(null);
+  const [drawer, setDrawer] = useState<'incidents' | 'versions' | 'entities' | 'starts' | null>(null);
   const [variablesFor, setVariablesFor] = useState<ProcessInstanceDTO | null>(null);
   const [variables, setVariables] = useState<Record<string, unknown> | null>(null);
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
@@ -160,6 +161,10 @@ export const ProcessOperations: React.FC<{
                 <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${stream === 'live' ? 'bg-mineral-teal abada-live-outline' : 'bg-sand'}`} />
                 {stream === 'live' ? 'Live' : 'Polling'}
               </span>
+              <button type="button" onClick={() => setDrawer('starts')}
+                className="flex items-center gap-1.5 rounded-control border border-hairline bg-charcoal px-3 py-1.5 text-xs font-medium text-sand transition-colors hover:border-hairline-strong hover:text-linen">
+                <CalendarClock className="h-3.5 w-3.5" aria-hidden="true" /> Automatic starts
+              </button>
               <button type="button" onClick={() => setDrawer('entities')}
                 className="flex items-center gap-1.5 rounded-control border border-hairline bg-charcoal px-3 py-1.5 text-xs font-medium text-sand transition-colors hover:border-hairline-strong hover:text-linen">
                 <Database className="h-3.5 w-3.5" aria-hidden="true" /> Entities
@@ -210,6 +215,12 @@ export const ProcessOperations: React.FC<{
         <Drawer open={drawer === 'versions'} onClose={() => setDrawer(null)} title="Versions and rollback" width={520}>
           <VersionsPanel projectId={projectId} processKeys={processKeys} canRollBack={canRollBack} embedded
             onRolledBack={(key, version) => setNotice({ message: `Rolled ${humanize(key)} back to v${version}` })} />
+        </Drawer>
+        <Drawer open={drawer === 'starts'} onClose={() => setDrawer(null)} title="Automatic starts" width={560}>
+          <StartTriggersPanel projectId={projectId} canPause={canRetryIncidents} onOpenInstance={onOpenInstanceById && ((id) => {
+            setDrawer(null);
+            onOpenInstanceById(id);
+          })} />
         </Drawer>
         <Drawer open={drawer === 'entities'} onClose={() => setDrawer(null)} title="Business entities" width={880}>
           <EntitiesPanel projectId={projectId} onOpenInstance={onOpenInstanceById && ((id) => {

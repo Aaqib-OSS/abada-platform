@@ -65,7 +65,7 @@ flow:
 
 | Node | What it does |
 | --- | --- |
-| `webhook` | The single start node |
+| `webhook` | The single start node; its `triggers` also start the process on a message or a schedule |
 | `agent` | A model call, run by an agent worker outside the database transaction; the engine checks its result |
 | `engine-task` | Work done by any external worker on a topic (an integration, a system call) |
 | `script` | A small server-side script, run inside the transaction |
@@ -78,7 +78,8 @@ flow:
 | `parallel` | Runs branches in parallel, then joins |
 | `event-gateway` | Waits for the first of several events |
 | `message-catch` | Waits for a correlated message |
-| `timer` | Waits for an ISO-8601 duration |
+| `message-send` | Sends a message that resumes or starts another process of the project |
+| `timer` | Waits for a duration, a date or the next occurrence of a schedule |
 | `signal` | Waits for a broadcast signal |
 | `end` | Ends the path |
 
@@ -92,6 +93,46 @@ Waiting steps can also route around problems — loops, errors, timeouts, weak
 AI answers, review decisions, service levels and fallback models. Each has
 its own section in [Loops, routes and review
 decisions](/user/process-patterns/).
+
+## Automatic starts, messages and dates
+
+A process can start without a person. List what starts it on the start node, or
+use **Automatic starts** in its Studio panel:
+
+```yaml
+- id: onStart
+  type: webhook
+  triggers:
+    - message: order.placed
+    - cron: 0 8 * * MON-FRI
+      timezone: Europe/Paris
+  next: prepare
+```
+
+A trigger is a `message`, a date (`at`), a `cron` expression or an interval
+(`every: PT2H`). Schedules follow the latest deployed version; Operations shows
+the next start and lets operators [pause it](/user/operations/#automatic-starts).
+
+`message-send` tells another process of the same project that something happened,
+and goes on without waiting:
+
+```yaml
+- id: sendOrder
+  type: message-send
+  message: order.placed
+  correlation_key: ${order_id}
+  variables:
+    reference: ${order_id}
+  next: waitShipped
+```
+
+The message reaches the instance waiting for that name whose `correlationKey`
+variable equals the key. When none waits, it starts the processes that list the
+message in their `triggers`. Otherwise it waits for a receiver, one day unless
+`expires_after` says more.
+
+A `timer` waits for a `duration`, until a date (`at: ${due_date}`) or until the
+next occurrence of a `cron` expression.
 
 ## Who decides what
 

@@ -151,6 +151,7 @@ export function deriveLiveExecutionOverlay(
   const completedEvents = new Set([
     'PROCESS_STARTED', 'EXTERNAL_TASK_COMPLETED', 'DECISION_TABLE_APPLIED',
     'TASK_COMPLETED', 'TIMER_JOB_COMPLETED', 'EVENT_CORRELATED', 'ENTITY_ATTACHED', 'ENTITY_SEALED',
+    'MESSAGE_SENT',
   ]);
   const failedEvents = new Set(['EXTERNAL_TASK_FAILED', 'TASK_FAILED']);
   for (const event of history) {

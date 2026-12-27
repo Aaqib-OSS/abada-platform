@@ -34,7 +34,11 @@ public class IncidentEntity {
          */
         ENTITY_NOT_ATTACHED,
         /** An {@code entity-create} step could not seal its entity; nothing was written. */
-        ENTITY_NOT_CREATED
+        ENTITY_NOT_CREATED,
+        /** A timer's {@code at} expression did not give a date. */
+        INVALID_TIMER,
+        /** A {@code message-send} step could not evaluate its key or a variable; nothing was sent. */
+        MESSAGE_NOT_SENT
     }
 
     @Id

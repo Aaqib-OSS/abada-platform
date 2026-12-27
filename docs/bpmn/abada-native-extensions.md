@@ -129,3 +129,21 @@ exclusive gateway after the task routes on the outcome. `abada:outcomes` lists
 2–6 distinct names (lowercase letters, digits, underscores, starting with a
 letter). The APL equivalent is `outcomes` (APL specification §2.7).
 
+## Messages and timers (`abada:correlationKey`, `abada:messageVariables`, `abada:timezone`)
+
+```xml
+<bpmn:sendTask id="sendOrder" messageRef="orderPlaced"
+    abada:correlationKey="${order_id}" abada:messageVariables="order_id,quantity"/>
+<bpmn:startEvent id="planned">
+  <bpmn:timerEventDefinition abada:timezone="Europe/Paris">
+    <bpmn:timeCycle>0 8 * * MON-FRI</bpmn:timeCycle>
+  </bpmn:timerEventDefinition>
+</bpmn:startEvent>
+```
+
+`abada:correlationKey` and `abada:messageVariables` go on a send task, a message
+throw event or a message end event; `abada:timezone` on a
+`timerEventDefinition`. Rules and defaults:
+[bpmn-support.md](../reference/bpmn-support.md#messages-and-timers). The APL
+equivalents are `message-send`, `triggers` and `timer` (APL specification §3.1,
+§3.12, §3.17).

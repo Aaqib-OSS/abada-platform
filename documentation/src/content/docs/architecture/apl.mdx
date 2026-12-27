@@ -41,7 +41,7 @@ imports produce:
 
 | APL node | Runtime element |
 | --- | --- |
-| `webhook` | Start event |
+| `webhook` | Start event; `triggers` are its message and timer definitions |
 | `end` | End event |
 | `human-input` | User task (candidate groups from `assignees`); with `outcomes`, a decision that routes like an exclusive choice (`approval-gate` is a deprecated alias) |
 | `engine-task` | External service task on `service` |
@@ -54,6 +54,7 @@ imports produce:
 | `inclusive` | Inclusive gateway |
 | `parallel` | Parallel gateway |
 | `message-catch` / `timer` / `signal` | Durable catch-event primitives |
+| `message-send` | Message throw event, stored with the sender and delivered after commit |
 | `event-gateway` | Event-based gateway with atomic sibling cancellation |
 
 The APL twin of the engine's kitchen-sink process is proven 1:1 against the

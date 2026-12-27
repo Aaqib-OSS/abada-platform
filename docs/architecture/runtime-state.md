@@ -87,6 +87,8 @@ longer own external-task or retry state transitions.
 | Message and signal | Unconsumed subscription rows, then process-instance rows | Subscription consumption, BPMN advancement, successor work and history |
 | External work | External-task row | Lease/failure/retry transition and history; completion also locks and advances the process instance |
 | Timers | `SKIP LOCKED` claim transaction, then leased timer and process rows | Lease and attempt commit before execution; advancement, successor work, completion and history commit together |
+| Automatic starts | One due `process_start_triggers` row, `SKIP LOCKED` | New instance with its work and history, last start and next occurrence. A failure rolls back, then a second transaction records it |
+| Message delivery | One `process_messages` row, then the receiver's subscription and process rows, or the new instance | Message settled, receiver advanced or started, history of both |
 | Idempotent API wrapper | Idempotency-key record plus the nested command locks | Workflow mutation and its stored deterministic response |
 
 Timer polling is deliberately not one large transaction. A short acquisition
@@ -230,6 +232,7 @@ read and written only inside the locked command of their process instance.
 | Query APIs | Public task and instance lists use bounded PostgreSQL pages, stable ordering and batch process hydration; detail reads return detached snapshots | Add purpose-built summary projections where full variables or candidate metadata are unnecessary |
 | Message/signal correlation | Locked subscriptions are consumed with process advancement in one command transaction; duplicate and cancellation races are covered across replicas | Retain this model and add operational contention telemetry if needed |
 | Timers/external work | `SKIP LOCKED` acquisition, durable leases, replica-death recovery and per-item atomic advancement are covered across replicas | Retain this model and tune batch/lease settings from production evidence |
+| Process messages and start triggers | V52: `process_messages` rows are written with the sender's state and delivered in their own transaction; `process_start_triggers` holds the next occurrence of each schedule of the latest version. Both are claimed with `SKIP LOCKED` and covered across replicas | Retain this model |
 | Metrics | Some counters are changed before transaction outcome is known | Derive durable facts or update transaction-aware metrics after commit |
 | AI provider credentials | Named providers live in `ai_providers` with AES-GCM encrypted keys (Studio over `ABADA_LLM_*` environment); the agent worker reads resolved keys from a worker-only endpoint and caches them briefly; no model call runs inside a workflow transaction | Retain this model |
 | Tool registry | `TOOL_SERVER` project resources (validated on save) are resolved at deployment; the bindings are frozen in `process_definitions.tool_bindings` and cached per deployment id (immutable). Tool credentials live in `tool_credentials`, AES-GCM encrypted, issued only to the lease holder of a bound task. The engine never connects to a tool server | Retain this model |

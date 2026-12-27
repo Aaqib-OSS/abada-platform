@@ -43,6 +43,11 @@ public class ParsedProcessDefinition implements Serializable {
     /** The {@code entity-create} nodes, by node id. */
     private Map<String, EntityCreateMeta> entityCreates = Map.of();
 
+    /** The {@code message-send} nodes, by node id. */
+    private Map<String, MessageSendMeta> messageSends = Map.of();
+    /** What starts an instance besides a person, in declaration order. */
+    private List<StartTriggerMeta> startTriggers = List.of();
+
     /** A node's {@code evidence: { payloads, retention_days }}; null fields leave the project's setting. */
     public record EvidenceOverride(String payloads, Integer retentionDays) implements java.io.Serializable {}
     private Map<String, List<BoundaryMeta>> boundaries = Map.of();
@@ -164,6 +169,30 @@ public class ParsedProcessDefinition implements Serializable {
 
     public EntityCreateMeta getEntityCreate(String activityId) {
         return entityCreates.get(activityId);
+    }
+
+    /** Declares the {@code message-send} nodes (set once by the parser). */
+    public ParsedProcessDefinition withMessageSends(Map<String, MessageSendMeta> declared) {
+        this.messageSends = Collections.unmodifiableMap(new LinkedHashMap<>(declared));
+        return this;
+    }
+
+    public Map<String, MessageSendMeta> getMessageSends() {
+        return messageSends;
+    }
+
+    public MessageSendMeta getMessageSend(String activityId) {
+        return messageSends.get(activityId);
+    }
+
+    /** Declares what starts an instance besides a person (set once by the parser). */
+    public ParsedProcessDefinition withStartTriggers(List<StartTriggerMeta> declared) {
+        this.startTriggers = List.copyOf(declared);
+        return this;
+    }
+
+    public List<StartTriggerMeta> getStartTriggers() {
+        return startTriggers;
     }
 
     public Set<String> getSensitiveVariables() {

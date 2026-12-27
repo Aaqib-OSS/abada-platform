@@ -1,0 +1,22 @@
+version: abada.io/v1
+metadata:
+  name: Order Warehouse
+  description: Started by each order the shop sends
+flow:
+  entry: received
+  nodes:
+    - id: received
+      type: webhook
+      triggers:
+        - message: order.placed
+      next: confirm
+    - id: confirm
+      type: message-send
+      description: Tell the shop the order is shipped
+      message: order.shipped
+      correlation_key: ${correlationKey}
+      variables:
+        shipped_quantity: ${quantity}
+      next: done
+    - id: done
+      type: end

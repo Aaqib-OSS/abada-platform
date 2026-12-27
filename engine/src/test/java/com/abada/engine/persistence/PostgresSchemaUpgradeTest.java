@@ -38,7 +38,7 @@ class PostgresSchemaUpgradeTest {
                 .load();
         assertThat(latest.migrate().success).isTrue();
         assertThat(latest.validateWithResult().validationSuccessful).isTrue();
-        assertThat(latest.info().current().getVersion().getVersion()).isEqualTo("51");
+        assertThat(latest.info().current().getVersion().getVersion()).isEqualTo("52");
         try (var connection = DriverManager.getConnection(
                 POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
              var triggers = connection.prepareStatement("select count(*) from information_schema.triggers"
@@ -60,6 +60,18 @@ class PostgresSchemaUpgradeTest {
             try (var result = check.executeQuery()) {
                 assertThat(result.next()).isTrue();
                 assertThat(result.getString(1)).contains("FORM", "RESOURCE", "TOOL_SERVER", "ENTITY_TYPE");
+            }
+        }
+
+        // V52: messages between processes and automatic starts.
+        try (var connection = DriverManager.getConnection(
+                POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+             var tables = connection.prepareStatement("select count(*) from information_schema.tables"
+                     + " where table_schema = ? and table_name in ('process_messages', 'process_start_triggers')")) {
+            tables.setString(1, schema);
+            try (var result = tables.executeQuery()) {
+                result.next();
+                assertThat(result.getInt(1)).isEqualTo(2);
             }
         }
 

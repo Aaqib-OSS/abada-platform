@@ -31,7 +31,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import { aplToWorkflow, parseAPLYaml, stringifyAPLYaml, workflowToAPL } from '../src/lib/apl/parser';
 import { compileAPLToBPMN } from '../src/lib/bpmn/compiler';
-import { transpileBPMNToAPL } from '../src/lib/bpmn/transpiler';
+import { BpmnImportError, transpileBPMNToAPL } from '../src/lib/bpmn/transpiler';
 import { APLDocument, APLNode } from '../src/lib/apl/types';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -119,7 +119,20 @@ check('round-tripped APL structure matches (ids/types/routing)', JSON.stringify(
 console.log('2. Legacy BPMN fixture → APL → BPMN');
 
 const bpmnFixture = engineFixture('bpmn/kitchen-sink-test.bpmn');
-const aplFromBpmn = transpileBPMNToAPL(bpmnFixture);
+// The fixture runs a Java delegate inside the engine; APL has no such step, so
+// Studio names it instead of importing something else in its place.
+const refusal = (() => {
+  try {
+    transpileBPMNToAPL(bpmnFixture);
+    return [];
+  } catch (error) {
+    return error instanceof BpmnImportError ? error.problems : [String(error)];
+  }
+})();
+check('embedded camunda:class delegate is refused by name',
+  refusal.length === 1 && refusal[0].includes('ServiceA') && refusal[0].includes('camunda:class'), refusal);
+const aplFromBpmn = transpileBPMNToAPL(
+  bpmnFixture.replace('camunda:class="com.abada.engine.delegates.TestDelegate"', 'camunda:topic="service-a"'));
 check('transpiled APL keeps every declared node', aplFromBpmn.flow.nodes.length === 12, {
   count: aplFromBpmn.flow.nodes.length,
 });
@@ -135,8 +148,6 @@ check('event children keep message + timer definitions',
     && eventGateway?.events?.[1]?.duration === 'PT1H'
     && eventGateway?.events?.every((e: any) => e.next === 'ParallelJoin'),
   eventGateway?.events);
-check('embedded camunda:class delegate maps to the script node',
-  find('ServiceA')?.type === 'script' && (find('ServiceA')?.script || '').includes('com.abada.engine.delegates.TestDelegate'));
 check('parallel fork keeps both branches',
   find('ParallelFork')?.type === 'parallel'
     && JSON.stringify(find('ParallelFork')?.branches) === JSON.stringify(['ServiceA', 'EventGateway']));

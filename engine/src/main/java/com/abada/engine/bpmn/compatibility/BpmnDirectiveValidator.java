@@ -35,7 +35,7 @@ public final class BpmnDirectiveValidator {
                 if (!(attributes.item(i) instanceof Attr attribute)
                         || !BpmnCompatibilityDetector.CAMUNDA_NAMESPACE.equals(attribute.getNamespaceURI())) continue;
                 String name = attribute.getLocalName();
-                if (CAMUNDA_SUPPORTED.contains(name)) continue;
+                if (CAMUNDA_SUPPORTED.contains(name) || isExternalTaskType(element, attribute)) continue;
                 boolean error = options.strict() || options.rejectVendorExtensions()
                         || CAMUNDA_EXECUTION_RELEVANT.contains(name);
                 issues.add(issue(BpmnErrorCodes.UNSUPPORTED_EXTENSION,
@@ -44,6 +44,12 @@ public final class BpmnDirectiveValidator {
             }
         }
         return List.copyOf(issues);
+    }
+
+    /** {@code camunda:type="external"} next to a topic only states what the topic already means. */
+    private static boolean isExternalTaskType(Element element, Attr attribute) {
+        return "type".equals(attribute.getLocalName()) && "external".equals(attribute.getValue())
+                && !element.getAttributeNS(BpmnCompatibilityDetector.CAMUNDA_NAMESPACE, "topic").isBlank();
     }
 
     private BpmnValidationIssue issue(String code, ValidationSeverity severity, Element element, String message) {
