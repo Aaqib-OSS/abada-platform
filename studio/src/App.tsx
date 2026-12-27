@@ -38,7 +38,7 @@ import { agentModelsOf, missingProviderMessage } from '@/lib/aiProviders';
 import { EngineAPI, type DeploymentResult, type ProcessInstanceDTO } from '@/api/engine';
 import { InsightAPI } from '@/api/insight';
 import { DeploymentRefusedError, ProjectAPI } from '@/api/projects';
-import { keycloak } from '@/auth/keycloakClient';
+import { keycloak, takeAccountActionStatus } from '@/auth/keycloakClient';
 import { stringifyAPLYaml, workflowToAPL } from '@/lib/apl/parser';
 import { AplEditor } from '@/features/designer/AplEditor';
 import { useToast } from '@/components/ToastContext';
@@ -206,6 +206,13 @@ export default function App() {
       keycloak.onTokenExpired = undefined;
     };
   }, []);
+
+  // Back from the identity provider's profile or password page.
+  useEffect(() => {
+    const status = takeAccountActionStatus();
+    if (status === 'success') showToast('success', 'Your account was updated.');
+    if (status === 'error') showToast('error', 'Your account was not updated.', 'The identity provider reported an error. Try again.');
+  }, [showToast]);
 
   const handleNodeMove = (id: string, x: number, y: number) => {
     updateActiveWorkflow((wf) => ({
