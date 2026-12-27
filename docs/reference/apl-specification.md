@@ -449,7 +449,7 @@ enforces it, not only the browser:
 The current APL node vocabulary (Studio `lib/apl/types.ts`):
 
 ```
-webhook | agent | engine-task | script | entity-attach | entity-create | condition | approval-gate | decision-table | inclusive | parallel | event-gateway | message-catch | timer | signal | end
+webhook | agent | engine-task | script | entity-attach | entity-create | condition | approval-gate | decision-table | inclusive | parallel | event-gateway | message-catch | message-send | timer | signal | end
 ```
 
 ### 3.1 `webhook` — trigger node
@@ -468,9 +468,50 @@ Compiles to the runtime start-event primitive. One document has exactly one webh
 | `id` | string | yes | becomes the start event id |
 | `description` | string | no | start event name |
 | `next` | nodeId | yes | the first executable step |
+| `triggers` | list | no | messages and schedules that start an instance (below), at most 20 |
 
 Engine behavior: starting an instance begins token execution from the start
 event; the initial payload is the top-level instance variable map.
+
+#### Automatic starts — `triggers`
+
+Since 1.3.0. A process with triggers can still be started by a person or the
+API; each trigger adds a way to start it without one.
+
+```yaml
+- id: onStart
+  type: webhook
+  triggers:
+    - message: order.placed          # each such message starts an instance
+    - cron: 0 8 * * MON-FRI          # every working day at 08:00 in Paris
+      timezone: Europe/Paris
+      variables: { origin: daily }
+    - every: PT2H                    # three starts, two hours apart
+      from: 2027-01-25T08:00:00Z
+      times: 3
+    - at: 2027-01-25T09:00:00+01:00  # once
+  next: firstStep
+```
+
+Each entry declares **exactly one** of:
+
+| Field | Meaning |
+| --- | --- |
+| `message` | A message with this name starts an instance. Its variables become the start payload and its key the `correlationKey` variable. An instance already waiting for the same name and key is served first, and then no instance starts |
+| `at` | A date, or a date and time. One start. A date already past at deployment never starts anything; the deployment answers a `PAST_START_DATE` warning |
+| `cron` | Five fields: minute, hour, day of month, month, day of week (0 or 7 is Sunday; names work) |
+| `every` | An ISO-8601 interval from `PT1M` to `P366D`. The first start is `from`, or one interval after deployment |
+
+A schedule also takes `timezone` (for `cron`, and for a date without an offset;
+UTC when omitted), `variables` (fixed start values: text, numbers, booleans) and
+`times` (`cron` and `every`: total number of starts). `from` belongs to `every`.
+A process that starts on an entity (`metadata.entity` mode `read` or `change`)
+cannot declare triggers, because only a person or the API gives its key.
+
+Triggers follow the latest deployed version. Redeploying an unchanged trigger
+keeps its rhythm, remaining count and pause; a changed or removed one is
+replaced. The firing rules are in
+[`runtime-semantics.md`](runtime-semantics.md#automatic-starts).
 
 ### 3.2 `agent` — LLM execution node
 
@@ -992,7 +1033,7 @@ restart. `next` must not be set — the gateway routes exclusively through its
 | `events[]` | array | yes | ≥2 competing catch children |
 | `events[].type` | `message-catch` \| `timer` \| `signal` | yes | the competing wait type |
 | `events[].message` | string | message-catch | message name, correlated against `correlationKey` |
-| `events[].duration` | string | timer | ISO-8601 duration; validated with `Duration.parse` at deploy |
+| `events[].duration`, `at` or `cron` | string | timer | exactly one, as for the [`timer`](#312-timer--timer-node) node, with an optional `timezone` |
 | `events[].signal` | string | signal | broadcast signal name |
 | `events[].next` | nodeId | yes | sole successor when this child wins |
 
@@ -1066,11 +1107,11 @@ transaction as the waiting token (restart-safe); correlation resumes the
 instance inside the mutating command transaction and any failure rolls the
 instance back to waiting.
 
-### 3.12 `timer` — duration timer node
+### 3.12 `timer` — timer node
 
-Compiles to a timer intermediate catch event with a duration definition. The
-instance suspends and the durable job scheduler resumes it once the ISO-8601
-duration has elapsed.
+Compiles to a timer intermediate catch event. The instance suspends and the
+durable job scheduler resumes it after a duration, at a date, or at the next
+occurrence of a schedule.
 
 ```yaml
 - id: catchTimeout
@@ -1078,16 +1119,28 @@ duration has elapsed.
   description: Wait one hour
   duration: PT1H
   next: done
+- id: untilDue
+  type: timer
+  description: Wait for the due date
+  at: ${due_date}
+  timezone: Europe/Paris
+  next: remind
 ```
 
 | Field | Type | Required | Notes |
 | --- | --- | --- | --- |
-| `duration` | string | yes | ISO-8601 duration (`PT1H`); validated with `Duration.parse` at deploy time |
+| `duration` | string | one of the three | ISO-8601 duration (`PT1H`); validated with `Duration.parse` at deploy time |
+| `at` | string | one of the three | a date (`2027-01-25`), a date and time, or an expression that gives one as text. Since 1.3.0 |
+| `cron` | string | one of the three | the next occurrence of a five-field cron expression; the token leaves once. Since 1.3.0 |
+| `timezone` | string | no | zone of `cron` and of a date without an offset, such as `Europe/Paris`; UTC when omitted |
 | `next` | nodeId | yes | sole successor after the timer fires |
 
 Engine semantics: the timer is scheduled as a durable job in the same
 transaction as the suspension; on expiry the job command advances the process
-with the usual optimistic-lock and rollback guarantees.
+with the usual optimistic-lock and rollback guarantees. The moment is computed
+once, when the token reaches the step: changing the variable afterwards does not
+move it. A date in the past continues at once. An expression that gives no
+readable date opens an `INVALID_TIMER` incident.
 
 ### 3.13 `signal` — broadcast signal node
 
@@ -1143,6 +1196,38 @@ lifecycle.
 ```
 
 ---
+
+### 3.17 `message-send` — send a message
+
+Since 1.3.0. Sends a message to another process of the same project and goes on
+without waiting. The message resumes the instance whose `message-catch` waits
+for this name and key; when there is none, it starts an instance of every
+process that declares the name in its [`triggers`](#automatic-starts--triggers).
+
+```yaml
+- id: sendOrder
+  type: message-send
+  message: order.placed
+  correlation_key: ${order_id}
+  variables:
+    reference: ${order_id}
+    quantity: ${items * 2}
+  expires_after: PT2H
+  next: waitShipped
+```
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `message` | string | yes | name of the message, up to 255 characters |
+| `correlation_key` | expression | no | the `correlationKey` of the instance to reach. Without it, the message can only start processes |
+| `variables` | map | no | variables the receiver gets, each an expression over the sender's variables. Nothing else is sent |
+| `expires_after` | ISO-8601 | no | how long the message waits for a receiver: `PT1M` to `P365D`, one day by default |
+| `next` | nodeId | yes | the next step, reached at once |
+
+A key or variable that cannot be evaluated sends nothing and opens a
+`MESSAGE_NOT_SENT` incident. A process that sends the message starting that same
+process is refused at deployment. Delivery rules:
+[`runtime-semantics.md`](runtime-semantics.md#sending-messages).
 
 ## 4. Native Decision Tables (ADR-002 Integration)
 

@@ -26,7 +26,10 @@ and rejects structures the engine would run differently from the diagram (see
 | Parallel gateway | Supported | Fork all outgoing flows; the join fires when every live branch token has arrived, counted by token id (a branch that ended inside the fork no longer counts, see below) | [`ParallelGatewayTest`](../../engine/src/test/java/com/abada/engine/core/ParallelGatewayTest.java) |
 | Message catch event | Supported | Durable subscription by message name and `correlationKey` variable | [`MessageEventTest`](../../engine/src/test/java/com/abada/engine/core/MessageEventTest.java) |
 | Signal catch event | Supported | Durable broadcast subscription by signal name | [`SignalEventTest`](../../engine/src/test/java/com/abada/engine/core/SignalEventTest.java) |
-| Duration timer catch event | Supported | Durable scheduled job for ISO-8601 durations | [`TimerEventTest`](../../engine/src/test/java/com/abada/engine/core/TimerEventTest.java) |
+| Message start event | Supported | Each message with this name starts an instance, unless an instance already waits for it | [`BpmnEventsTest`](../../engine/src/test/java/com/abada/engine/parser/BpmnEventsTest.java), [`MessagingRuntimeTest`](../../engine/src/test/java/com/abada/engine/core/messaging/MessagingRuntimeTest.java) |
+| Timer start event (`timeDate`, `timeCycle`) | Supported | One start at a date, or repeated starts on a cron expression or an interval (`R/PT1H`, `R3/2027-01-25T08:00:00Z/PT1H`) | `BpmnEventsTest`, `MessagingRuntimeTest` |
+| Send task, message throw event, message end event | Supported | Durable message to an instance or a process of the same project, delivered after the sender commits | `BpmnEventsTest`, `MessagingRuntimeTest` |
+| Timer catch event | Supported | Durable scheduled job for a duration, a date (`timeDate`) or the next occurrence of a cron `timeCycle` | [`TimerEventTest`](../../engine/src/test/java/com/abada/engine/core/TimerEventTest.java) |
 | Event-based gateway | Supported | ≥2 competing catch children (message/timer/signal); the first child to fire advances the instance and every sibling wait state is cancelled in the same transaction; pending races survive restart | [`EventGatewayTest`](../../engine/src/test/java/com/abada/engine/core/EventGatewayTest.java) |
 | Boundary event: interrupting timer (`timeDuration`) or error | Supported on user tasks and external (`camunda:topic`) service tasks | The timer cancels the task's work after the duration and continues on the boundary flow; an error boundary catches a worker-reported BPMN error by `errorCode` (no code catches all) and the last failed attempt (`WORK_FAILED`). Same runtime as APL `on_timeout` / `on_error` | [`SupportedBpmnValidatorTest`](../../engine/src/test/java/com/abada/engine/parser/SupportedBpmnValidatorTest.java), [`AplBoundaryRuntimeTest`](../../engine/src/test/java/com/abada/engine/core/AplBoundaryRuntimeTest.java) |
 | Business rule task (`abada:decisionTable`) | Supported | Deterministic in-transaction decision table evaluation with `FIRST`/`UNIQUE`/`COLLECT` hit policies, `otherwise` fallback and history audit | [`DecisionTableRuntimeTest`](../../engine/src/test/java/com/abada/engine/core/DecisionTableRuntimeTest.java) |
@@ -42,8 +45,8 @@ service tasks (non-interrupting, message, signal, escalation, compensation and
 conditional boundaries are rejected), event subprocesses, compensation,
 transactions, multi-instance
 and standard-loop activities (rejected at deployment; model a bounded cycle
-instead), complex gateways, conditional events, time-date/time-cycle timers,
-message/signal start events, throwing events, receive/send/manual tasks,
+instead), complex gateways, conditional events, signal start
+events, throwing events other than a message, receive/manual tasks,
 DMN 1.3 decision files and CMMN.
 
 ### Refused at deployment
@@ -59,7 +62,8 @@ deployments. Evidence:
 |---|---|---|
 | Several outgoing flows on a step that is not a gateway | `ABADA-BPMN-ELEMENT-001` | Add a gateway after the step |
 | A condition on a flow that does not leave an exclusive or inclusive gateway | `ABADA-BPMN-ELEMENT-001` | Move the condition after a gateway |
-| Several start events, or none | `ABADA-BPMN-ELEMENT-001` | Keep one start event |
+| Several start events, or none | `ABADA-BPMN-ELEMENT-001` | Keep one start event; it may carry several message and timer definitions |
+| An event definition by reference, or a parallel multiple event | `ABADA-BPMN-ELEMENT-001` | Write the definition inside the event; wait in parallel branches |
 | Several processes with steps in one file, or an empty process before the real one | `ABADA-BPMN-ELEMENT-001` | Deploy one process per file |
 | Standard loop marker, `isForCompensation="true"` | `ABADA-BPMN-ELEMENT-001` | Model a bounded cycle, or an ordinary undo step |
 | A process element the engine does not know (for example `adHocSubProcess`) | `ABADA-BPMN-ELEMENT-001` | Replace it with supported steps |
@@ -70,6 +74,22 @@ deployments. Evidence:
 Content that only documents the diagram is accepted and has no effect at
 runtime: lanes, pools without steps, message flows, data objects and stores,
 annotations and groups. Other Camunda 7 metadata is reported as a warning.
+
+### Messages and timers
+
+- A start event may carry several message and timer definitions: any one of them
+  starts an instance. A person or the API can still start the process.
+- `abada:timezone` on a `timerEventDefinition` gives the zone of a cron
+  expression and of a date without an offset (UTC otherwise).
+- A cron `timeCycle` has five fields, or six with `0` seconds first. In the
+  six-field form days of the week must be names (`MON-FRI`), because engines
+  number them differently. A repeating interval is refused on a catch event.
+- A message is sent with the sender's `correlationKey` variable, or with the
+  expression in `abada:correlationKey`; `none` sends no key, and the message then
+  only starts processes. `abada:messageVariables="orderId,amount"` names the
+  variables to send; without it, none is sent.
+- `camunda:class` and `camunda:topic` on a send step are refused, since they
+  replace the message by other work.
 
 A business rule task is supported only when it carries an
 `abada:decisionTable` extension; it is rejected otherwise. Decision tables are
@@ -104,7 +124,7 @@ and `for-each`, which exist in APL only:
 
 | APL node | Runtime element | Semantic notes |
 |---|---|---|
-| `webhook` | Start event | Exactly one per document; routed via `next` |
+| `webhook` | Start event | Exactly one per document; routed via `next`; `triggers` are message and timer definitions |
 | `end` | End event | Terminal; must not declare `next` |
 | `human-input` (alias `approval-gate`) | User task | `assignees` list becomes candidate groups; `formKey` selects the task form |
 | `engine-task` | External service task | `service` declares the durable topic |
@@ -115,7 +135,8 @@ and `for-each`, which exist in APL only:
 | `inclusive` | Inclusive gateway | Fork: every matching `if` rule fires; only an explicit `else` rule is a default — zero matches without one fail loudly. Join: waits for the tokens the fork actually spawned |
 | `parallel` | Parallel gateway | Fork: `branches` (≥2) get one unconditional flow each; join: upstream `next` flows converge on the node and it continues via its single `next`. Tokens are durable rows, so fork/join state persists across restarts |
 | `message-catch` | Message intermediate catch event | Durable subscription by message name, correlated against the instance `correlationKey` variable — identical to the BPMN message catch |
-| `timer` | Duration timer intermediate catch event | Durable ISO-8601 duration job; `duration` validated with `Duration.parse` at deployment |
+| `message-send` | Message throw event | Durable message to a process of the same project, delivered after commit |
+| `timer` | Timer intermediate catch event | Durable job for a `duration`, a date (`at`) or the next `cron` occurrence, validated at deployment |
 | `signal` | Signal intermediate catch event | Durable broadcast subscription by signal name |
 | `event-gateway` | Event-based gateway | Inline `events` list of ≥2 competing catch children (message-catch/timer/signal); the first child to fire advances the instance and every sibling subscription/timer/token is cancelled atomically in the same transaction |
 | `call-process` | Child process instance (APL only) | Starts another process of the project, pinned to its version at deployment, waits for it and maps back only the declared `outputs`; `max_depth`, `on_error`, `on_timeout`. BPMN `callActivity` is rejected on import |
@@ -132,8 +153,8 @@ APL semantics that close or tighten holes:
   routing target, a second `webhook` node or an unrecognized node type fails
   deployment with an index-friendly validation error and rolls back.
 - `approval-gate` requires a non-empty `assignees` list; `message-catch`,
-  `timer` and `signal` require a non-blank definition (`message` name,
-  `Duration.parse`-valid ISO-8601 `duration`, `signal` name); `engine`/`agent`
+  `timer` and `signal` require a non-blank definition (`message` name, exactly one
+  valid `duration`, `at` or `cron`, `signal` name); `engine`/`agent`
   are executed by external workers through fetch/lock/complete, exactly like
   `camunda:topic` service tasks.
 - `event-gateway` routes exclusively through its inline `events` list (never

@@ -216,6 +216,9 @@ Since 1.2 (V42) a `file` form field takes uploaded files; the full contract is
   `MISSING_CORRELATION_KEY` (a message wait, standalone or in an event race,
   reached without a `correlationKey` variable — it could never be correlated,
   so the engine stops loudly instead of waiting forever).
+- `INVALID_TIMER` opens when a timer step computes something that is not a date;
+  `MESSAGE_NOT_SENT` when a `message-send` step cannot evaluate its key or a
+  variable. Nothing is scheduled or sent; retrying evaluates again.
 - `ENTITY_NOT_ATTACHED` opens when an `entity-attach` step finds no entity with
   its key, or one that was erased or fails its integrity check. The variables
   are left as they were; retrying evaluates the key again. At start the same
@@ -359,9 +362,12 @@ Evidence: [`AplBoundaryRuntimeTest`](../../engine/src/test/java/com/abada/engine
   [`EventGatewayTest`](../../engine/src/test/java/com/abada/engine/core/EventGatewayTest.java)
   and the kitchen-sink gate
   [`AplKitchenSinkTest`](../../engine/src/test/java/com/abada/engine/core/AplKitchenSinkTest.java).
-- A duration timer accepts an ISO-8601 duration and creates a durable job in
-  the same transaction as the waiting token. Invalid duration or job creation
-  failure aborts the command.
+- A timer waits for an ISO-8601 duration, a date (written or computed by an
+  expression) or the next occurrence of a cron expression. It creates a durable
+  job in the same transaction as the waiting token; job creation failure aborts
+  the command. The moment is computed once, on arrival: a variable changed later
+  does not move it, and a date in the past fires at the next poll. A value that
+  is not a date opens an `INVALID_TIMER` incident.
 - Due or expired timer jobs are claimed in bounded batches with PostgreSQL
   `FOR UPDATE SKIP LOCKED`. Claiming records a 120-second lease owner and one
   attempt before the acquisition transaction commits. A different replica may
@@ -372,6 +378,52 @@ Evidence: [`AplBoundaryRuntimeTest`](../../engine/src/test/java/com/abada/engine
   twice.
 - Timer polling defaults to a 60-second initial delay and interval, configurable
   with `abada.jobs.initial-delay-ms` and `abada.jobs.poll-interval-ms`.
+
+### Sending messages
+
+- A `message-send` step (BPMN send task, message throw or message end event)
+  stores its message in the sender's transaction, so a rollback sends nothing.
+  Delivery is a later transaction of its own: a receiver that fails never fails
+  the sender.
+- Delivery stays inside the sender's project. It resumes the instance that has
+  waited longest for the name and `correlationKey`; when none waits, it starts
+  one instance of every process whose current version declares the name as a
+  trigger; otherwise the message waits. It is delivered once.
+- A waiting message is tried when an instance starts waiting for it and by the
+  poller, after 1, 2, 4, 8 and then every 15 minutes, until it expires
+  (`expires_after`, one day by default). Its variables are erased once it is
+  delivered or expired.
+- History on the sender: `MESSAGE_SENT`, then `MESSAGE_DELIVERED` with the
+  instances reached, or `MESSAGE_EXPIRED`. An expired message opens no incident:
+  the sender did not wait for an answer.
+- Processes that start each other through messages stop after 20 generations
+  (`abada.messages.max-start-depth`); a process that would start itself directly
+  is refused at deployment.
+- A message sent through the API starts processes too, but is not kept: with no
+  receiver at that moment it is dropped.
+
+### Automatic starts
+
+- Triggers belong to the latest version of a process, in an active project. A
+  schedule is claimed with `FOR UPDATE SKIP LOCKED`, and the new instance, the
+  next occurrence and the history commit together: one instance per occurrence,
+  whatever the number of replicas.
+- Occurrences missed while no engine ran are not caught up: one instance starts,
+  then the rhythm goes on. The same holds for a project restored from the
+  archive. A paused schedule skips what it misses and goes on with the next
+  occurrence.
+- A start that fails leaves no instance. It is tried three times, a minute
+  apart, then skipped until the next occurrence. Each failure writes
+  `PROCESS_START_FAILED` and shows in Operations.
+- `PROCESS_STARTED` records the trigger. A scheduled instance is started by
+  `system`; one started by a message carries the person who started the sender.
+- Schedules, timers and waiting messages are looked for at the poll interval
+  above, so a start may come up to a minute late by default.
+
+Evidence:
+[`MessagingRuntimeTest`](../../engine/src/test/java/com/abada/engine/core/messaging/MessagingRuntimeTest.java)
+and [`PostgresMessagingTest`](../../engine/src/test/java/com/abada/engine/core/messaging/PostgresMessagingTest.java)
+(two replicas).
 
 ## External tasks and retries
 

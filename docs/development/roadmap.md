@@ -24,12 +24,12 @@ in 1.3.0, and the public launch (r/java, Show HN, planned around FOSDEM
 | Git sync (M6) | G1 export and import, G2 commit SHA on deploy and CI recipe, G3 Git-managed projects, G4 two-way sync between Studio and the branch (added 2026-12-24) | A local authoring tool (VS Code extension), pull requests from Studio |
 | Business Entities | B1 Entity Types and graphical editor, B2 create and seal, B3 attach, B4 change requests | B5 compliance |
 | Kubernetes (M7) | C1 Helm chart, C2 engine on Kubernetes, C3 Kubernetes gate in CI | C4–C8 |
-| Other | U0 requests adapted to recent models | N1 Office files, SDK track L1–L7, notifications W1–W5, a Studio `/agents` list |
+| Other | U0 requests adapted to recent models, messages and timers (added 2026-12-27) | N1 Office files, SDK track L1–L7, notifications W1–W5, a Studio `/agents` list |
 
 The three tracks run in parallel. G1 comes first in Git sync because G2 and
 the export of Entity Types (B1) build on it; Kubernetes depends on neither.
 Migration numbers: B1 takes `V45`, B2 `V46`, G2 `V47`, G3 `V48`
-and G4 `V49`.
+and G4 `V49`; messages and start triggers take `V52`.
 
 Progress on 2026-12-22: G1, G2, U0 (which joined the scope that day) and
 C1–C3 are merged on `dev`, with the engine side of B1 (export and import
@@ -320,6 +320,19 @@ an entity at start or mid-run, to read a pinned version or to change it.
 - [x] B4 Change requests: several change processes per type with allowed fields, change lock, JSON Patch and diff, four-eyes, agent-proposed patches, commit with optimistic check, prefilled form limited to the allowed fields (see [`business-entities.md`](../reference/business-entities.md#changing-an-entity))
 - [x] Links between entities: field type `entity`, one or a list, to any depth, pinned to the signed version; `entity-create` node that seals an entity mid-run (see [`business-entities.md`](../reference/business-entities.md#linking-entities))
 - [ ] B5 Compliance: crypto-shredding of personal data (`pii` fields are already encrypted with a per-entity key since B2), retention and legal hold, evidence export and offline verifier
+
+## Track — Messages and timers (1.3.0)
+
+Added on 2026-12-27.
+
+- [x] Automatic starts: a process starts on a message, at a date, on a cron expression or at an interval; Operations lists, pauses and resumes them
+- [x] `message-send` step: a process resumes or starts another one of the same project
+- [x] Timers until a date (written or computed) or the next occurrence of a schedule
+- [x] The BPMN equivalents in deployment and in the Studio import: message and timer start events, `timeDate`, `timeCycle`, send task, message throw and end events (see [`bpmn-support.md`](../reference/bpmn-support.md#messages-and-timers))
+
+Left out: repeating reminders on a waiting step (a non-interrupting boundary
+timer), `on_timeout` at a fixed date, automatic starts of a process that starts on
+an entity.
 
 ## Track — Model compatibility (1.3.0)
 

@@ -2,6 +2,13 @@
 
 This document outlines the various architectural patterns and mechanics that can be used to deliver external events (specifically Message Events) to a running process instance in the Abada Engine.
 
+
+> Since 1.3.0 processes also send messages to each other (`message-send`) and
+> start on messages and schedules. Those messages are rows of `process_messages`
+> written with the sender's state and delivered in a transaction of their own;
+> see [runtime semantics](../reference/runtime-semantics.md#sending-messages).
+> The patterns below are about events that come from outside the engine.
+
 ---
 
 ### The Central Entry Point: `EventManager`
