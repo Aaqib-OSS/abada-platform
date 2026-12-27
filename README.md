@@ -32,7 +32,7 @@ is allowed to change.
   (daily, switchable off). Models can run inside your network. The Linux/macOS installer
   sends one anonymous report when it finishes, which you can switch off
   ([what it sends](https://docs.abadaplatform.com/user/privacy/)).
-- **Open.** AGPL-3.0, with no enterprise edition. The worker SDK is Apache-2.0.
+- **Open.** AGPL-3.0, production use included. The worker SDK is Apache-2.0.
 - **Governed.** Model output is validated by the engine against a declared schema and
   confidence threshold; invalid or low-confidence answers go to a person. Rules are
   sandboxed CEL.

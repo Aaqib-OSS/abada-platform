@@ -53,7 +53,7 @@ answer is allowed to change, who approves it, or what the auditor sees afterward
 | A proposed change can be replayed on recent real cases before approval; a policy can require it | same (E15) — tools are not run during a replay |
 | Version history, source diff and one-click rollback; running instances keep their version | same (E16) |
 | `for-each` runs a governed child process per list item, bounded by `max_items` and `max_parallel` | same (E21) |
-| AGPL-3.0, no enterprise edition; worker SDK Apache-2.0 | `LICENSE`, `sdk/java/LICENSE` |
+| AGPL-3.0, production use included; worker SDK Apache-2.0 | `LICENSE`, `sdk/java/LICENSE` |
 
 **Audiences and hooks**
 
@@ -99,7 +99,7 @@ answer is allowed to change, who approves it, or what the auditor sees afterward
 > contacts us; the installer sends one anonymous install report (version, OS, arch, outcome),
 > off with `ABADA_USAGE_PING=0` — details: https://docs.abadaplatform.com/user/privacy/
 >
-> It is AGPL-3.0 with no enterprise edition; the worker SDK is Apache-2.0. 1.1.0 just
+> It is AGPL-3.0, production use included; the worker SDK is Apache-2.0. 1.1.0 just
 > shipped; it is still an evaluation release: the certified topology is self-hosted Compose
 > with one or more engines on PostgreSQL, there has been no independent security review
 > yet, and a replay does not run tools — it shows where the path would have differed.
@@ -153,7 +153,7 @@ Changelog News, TLDR (AI / DevOps), Self-Host Weekly (selfh.st), DevOps'ish, AI 
 
 | Question | Honest answer |
 | --- | --- |
-| Why AGPL? | So improvements to a hosted Abada stay open; there is no enterprise edition held back. Workers you write against the SDK are Apache-2.0, so your business code is not affected by the AGPL. Releases up to `1.0.0-rc.5` were MIT. |
+| Why AGPL? | So that anyone who offers a modified Abada over a network shares its source. Workers you write against the SDK are Apache-2.0, so your business code is not affected by the AGPL. Releases up to `1.0.0-rc.5` were MIT. |
 | Why not Temporal? | Temporal is a durable code-execution platform; Abada is a process runtime with human tasks, BPMN import, decision tables and an engine-enforced contract for AI output. Different layer — see `comparison-draft.md`. |
 | Why not n8n / Zapier? | Those are integration automation tools. Abada targets processes that need audit, human approval and transactional state in your own PostgreSQL. |
 | Why not just LangGraph? | LangGraph orchestrates the model; Abada decides what the model's answer is allowed to change, persists the process durably and puts people in the loop. They can be combined: a LangGraph agent can be an external worker. **[verify example exists before saying so]** |

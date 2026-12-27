@@ -29,7 +29,12 @@ unsupported flow nodes instead of silently treating them as pass-through nodes.
 | Boundary event: interrupting timer (`timeDuration`) or error | Supported on user tasks and external (`camunda:topic`) service tasks | The timer cancels the task's work after the duration and continues on the boundary flow; an error boundary catches a worker-reported BPMN error by `errorCode` (no code catches all) and the last failed attempt (`WORK_FAILED`). Same runtime as APL `on_timeout` / `on_error` | [`SupportedBpmnValidatorTest`](../../engine/src/test/java/com/abada/engine/parser/SupportedBpmnValidatorTest.java), [`AplBoundaryRuntimeTest`](../../engine/src/test/java/com/abada/engine/core/AplBoundaryRuntimeTest.java) |
 | Business rule task (`abada:decisionTable`) | Supported | Deterministic in-transaction decision table evaluation with `FIRST`/`UNIQUE`/`COLLECT` hit policies, `otherwise` fallback and history audit | [`DecisionTableRuntimeTest`](../../engine/src/test/java/com/abada/engine/core/DecisionTableRuntimeTest.java) |
 
-Not supported in the 1.0 contract: subprocesses, call activities, boundary
+APL has its own sub-processes: `call-process` runs another process as a
+governed child instance, and `for-each` runs one per item of a list, within
+declared limits. The exclusions below concern **BPMN files**: the BPMN elements
+for the same needs are not imported.
+
+Not supported in BPMN files: subprocesses, call activities, boundary
 events other than interrupting timer and error boundaries on user and external
 service tasks (non-interrupting, message, signal, escalation, compensation and
 conditional boundaries are rejected), event subprocesses, compensation,
@@ -67,7 +72,8 @@ outbox machinery. The stored schema is recorded per definition version in
 the deployment/list DTOs as `schemaType` and `definitionFormatVersion`
 (`canonical-1` / `apl-native-1`).
 
-The supported APL construct set maps 1:1 onto the BPMN elements above:
+These APL constructs map onto the BPMN elements above, except `call-process`
+and `for-each`, which exist in APL only:
 
 | APL node | Runtime element | Semantic notes |
 |---|---|---|
@@ -85,6 +91,8 @@ The supported APL construct set maps 1:1 onto the BPMN elements above:
 | `timer` | Duration timer intermediate catch event | Durable ISO-8601 duration job; `duration` validated with `Duration.parse` at deployment |
 | `signal` | Signal intermediate catch event | Durable broadcast subscription by signal name |
 | `event-gateway` | Event-based gateway | Inline `events` list of ≥2 competing catch children (message-catch/timer/signal); the first child to fire advances the instance and every sibling subscription/timer/token is cancelled atomically in the same transaction |
+| `call-process` | Child process instance (APL only) | Starts another process of the project, pinned to its version at deployment, waits for it and maps back only the declared `outputs`; `max_depth`, `on_error`, `on_timeout`. BPMN `callActivity` is rejected on import |
+| `for-each` | One child process instance per list item (APL only) | Bounded by `max_items` and `max_parallel`; results gathered in item order, and a failed item does not stop the others. BPMN multi-instance markers are rejected on import |
 
 APL semantics that close or tighten holes:
 
@@ -113,7 +121,10 @@ Executable evidence: [`AplParserTest`](../../engine/src/test/java/com/abada/engi
 (compilation and rejection matrix), [`AplRuntimeTest`](../../engine/src/test/java/com/abada/engine/core/AplRuntimeTest.java)
 (end-to-end execution, restart recovery and schema coexistence),
 [`PostgresSchemaUpgradeTest`](../../engine/src/test/java/com/abada/engine/persistence/PostgresSchemaUpgradeTest.java)
-(V10 `schema_type` migration from every published schema version).
+(V10 `schema_type` migration from every published schema version),
+[`PostgresCallProcessTest`](../../engine/src/test/java/com/abada/engine/core/delegation/PostgresCallProcessTest.java)
+and [`PostgresForEachTest`](../../engine/src/test/java/com/abada/engine/core/delegation/PostgresForEachTest.java)
+(child processes).
 
 Command, variable, retry, cancellation, suspension and correlation details are
 defined by the [runtime semantics contract](runtime-semantics.md).
@@ -133,7 +144,7 @@ both run on the same runtime.
 | Conditions and decision rules | Expression language left to the engine; commonly scripts or EL that can reach the host platform | CEL only: sandboxed, no JVM access, compiled at deployment; an expression that cannot be evaluated fails the command instead of being treated as `false` | [`ExpressionSecurityTest`](../../engine/src/test/java/com/abada/engine/expression/ExpressionSecurityTest.java) |
 | Elements the engine does not execute | Implementations often ignore or pass through what they do not understand | Rejected at deployment with a stable validation code | [`SupportedBpmnValidatorTest`](../../engine/src/test/java/com/abada/engine/parser/SupportedBpmnValidatorTest.java) |
 | Cycles in the flow | Allowed with no bound; a mistaken back-edge loops forever | Every cycle declares a bound on the node it returns to (APL `loop.max_iterations`, BPMN `abada:maxIterations`); past it the token takes `on_exhausted` or an operator incident is opened. Unbounded cycles are rejected at deployment | [`AplLoopRuntimeTest`](../../engine/src/test/java/com/abada/engine/core/AplLoopRuntimeTest.java), [`BpmnLoopDeploymentTest`](../../engine/src/test/java/com/abada/engine/core/BpmnLoopDeploymentTest.java) |
-| Loop and multi-instance markers on an activity | Repeat the activity | Rejected at deployment with a pointer to bounded cycles; never silently run once | `BpmnLoopDeploymentTest` `multiInstanceMarkersAreRejectedInsteadOfRunningOnce` |
+| Loop and multi-instance markers on an activity | Repeat the activity | Rejected at deployment with a pointer to bounded cycles; never silently run once. In APL, `for-each` runs a child process per list item | `BpmnLoopDeploymentTest` `multiInstanceMarkersAreRejectedInsteadOfRunningOnce` |
 | Work that fails for good, or never finishes | A failed job sits in the engine's incident list; nothing in the model says where the process goes, and a task waits forever unless a timer boundary is drawn | Every waiting step can declare `on_error` (also catching the last failed attempt, `WORK_FAILED`) and an interrupting `on_timeout`; without `on_error` a last failure opens a retryable `WORK_FAILED` incident instead of stalling silently. Human tasks get an enforced service level (`sla_hours`) that escalates in place | [`AplBoundaryRuntimeTest`](../../engine/src/test/java/com/abada/engine/core/AplBoundaryRuntimeTest.java) |
 | A rate-limited or unavailable AI model | No equivalent | Declared `fallback_models` are tried only while the model before is unavailable; otherwise the attempt is deferred without consuming the retry budget, with a bounded, growing delay. An operator can retry failed agent work on another allowed model, with an audited reason | `AplBoundaryRuntimeTest` `rateLimitDeferralsKeepTheBudgetGrowAndAreBounded`, `unroutedFailureOpensAnIncidentRetriedOnAnotherModelWithAnAuditTrail`; [`AgentWorkerRunnerTest`](../../agent-worker/src/test/java/io/abada/agent/AgentWorkerRunnerTest.java) |
 | A reviewer approves or rejects | A user task writes whatever variables the form sends; a gateway guesses from them | The task declares its outcomes; the engine accepts only a declared outcome, requires the comment where declared and hands it to the next step (`<id>_comment`) — the human-in-the-loop rework the agent reads | [`AplReviewRuntimeTest`](../../engine/src/test/java/com/abada/engine/core/AplReviewRuntimeTest.java) |

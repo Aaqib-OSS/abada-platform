@@ -12,8 +12,8 @@ const ROWS: { capability: string; note?: string; frameworks: Cell; legacy: Cell;
     abada: "yes",
   },
   {
-    capability: "OSI open-source licence, no enterprise edition",
-    note: "The repository is the whole product",
+    capability: "OSI open-source licence, production use included",
+    note: "AGPL-3.0; the worker SDK is Apache-2.0",
     frameworks: "yes",
     legacy: "partial",
     abada: "yes",

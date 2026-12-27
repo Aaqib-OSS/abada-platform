@@ -33,8 +33,7 @@ first.
    installer and the RustFS defaults are not modified by M7 work. If a task
    seems to need a Compose change, it is split out and reviewed on its own.
 2. **One product.** Both distributions run the same release images, the same
-   Flyway migrations and the same API. No feature exists in one distribution
-   only; there is no cloud edition.
+   Flyway migrations and the same API.
 3. **Opt-in adapters.** Cloud-specific code (S3, GCS, IAM database auth) is
    off by default and selected by configuration. A self-hosted installation
    gains no new required dependency and loads no cloud SDK it does not use.

@@ -35,12 +35,14 @@ const ABADA_DIFFERENCES = [
 const CHOOSE_CAMUNDA = [
   "You need wide BPMN 2.0 and DMN semantics today, including the exotic parts.",
   "Your programme depends on a vendor support contract, certifications and a partner network.",
-  "You want an agent to choose freely among many tools today (Abada's tool loop is on the roadmap).",
+  "You need to run existing BPMN files that use embedded subprocesses, call activities or multi-instance, or external DMN files: Abada rejects them on import.",
 ];
 
 const CHOOSE_ABADA = [
   "Models make or shape decisions inside the process, and you must be able to defend those decisions later.",
   "You need the AI part under the same transactional and versioning discipline as the rest of the workflow.",
+  "You want agents that call tools under a policy: each tool is read, write or approval-required, with limits on turns and spend, and a person approves the calls that need it.",
+  "You need governed sub-processes: a process, or an agent, hands work to another process, and only the declared outputs come back.",
   "Self-hosting and data location are constraints, not preferences, and you want production use without a commercial licence or a multi-service cluster: Abada is open source under AGPL-3.0 and needs only PostgreSQL and RustFS, both self-hosted.",
   "You want the process to get measurably better from its own execution history, with a human in the approval path.",
 ];

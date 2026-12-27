@@ -71,6 +71,11 @@ supported only with an inline `abada:decisionTable` extension; a user task's
 `camunda:formKey` maps to the canonical `formKey` (a project FORM resource)
 and reports a warning when it does not resolve.
 
+These limits concern imported BPMN files. A process written in APL has its own
+sub-processes: `call-process` runs another process as a governed child, and
+`for-each` runs one per item of a list. See
+[delegating to a sub-process](/walkthroughs/delegation/).
+
 The full element-by-element matrix with executable evidence lives in the
 [BPMN support contract](https://github.com/abadaplatform/abada-platform/blob/dev/docs/reference/bpmn-support.md).
 
