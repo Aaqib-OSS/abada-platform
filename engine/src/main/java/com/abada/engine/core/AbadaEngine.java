@@ -243,7 +243,7 @@ public class AbadaEngine {
             if (schema == DefinitionSchema.APL_NATIVE) {
                 parseResult = aplParser.parseDetailed(source);
             } else {
-                parseResult = parser.parseDetailed(new java.io.ByteArrayInputStream(source), options);
+                parseResult = parseImportedBpmn(source, options);
                 com.abada.engine.expression.DefinitionPolicyValidator.validate(parseResult.definition(),
                         com.abada.engine.bpmn.compatibility.BpmnErrorCodes.UNSUPPORTED_EXTENSION,
                         "http://www.omg.org/spec/BPMN/20100524/MODEL");
@@ -329,6 +329,54 @@ public class AbadaEngine {
             engineMetrics.recordBpmnDeployment(deploymentSample, succeeded);
             span.end();
         }
+    }
+
+    /**
+     * Parses a BPMN file being deployed and refuses what the runtime would ignore
+     * ({@link com.abada.engine.parser.BpmnImportRules}), reporting every problem at once.
+     */
+    private BpmnParseResult parseImportedBpmn(byte[] source, BpmnParseOptions options) {
+        List<com.abada.engine.bpmn.compatibility.BpmnValidationIssue> findings =
+                com.abada.engine.parser.BpmnImportRules.check(new String(source, StandardCharsets.UTF_8));
+        boolean refused = findings.stream().anyMatch(issue -> issue.severity()
+                == com.abada.engine.bpmn.compatibility.ValidationSeverity.ERROR);
+        List<com.abada.engine.bpmn.compatibility.BpmnValidationIssue> issues = new ArrayList<>(findings);
+        try {
+            BpmnParseResult result = parser.parseDetailed(new java.io.ByteArrayInputStream(source), options);
+            if (!refused) {
+                if (findings.isEmpty()) return result;
+                issues.addAll(result.report().issues());
+                return new BpmnParseResult(result.definition(),
+                        new com.abada.engine.bpmn.compatibility.CompatibilityReport(result.report().detectedProfiles(),
+                                result.report().mappings(), issues),
+                        result.activeProfiles(), result.detectedNamespaces());
+            }
+        } catch (com.abada.engine.bpmn.compatibility.BpmnValidationException exception) {
+            if (!refused) throw exception;
+            issues.addAll(exception.getIssues());
+        } catch (ProcessEngineException exception) {
+            if (!refused) throw exception;
+            issues.add(new com.abada.engine.bpmn.compatibility.BpmnValidationIssue(
+                    com.abada.engine.bpmn.compatibility.BpmnErrorCodes.UNSUPPORTED_ELEMENT,
+                    com.abada.engine.bpmn.compatibility.ValidationSeverity.ERROR, exception.getMessage(),
+                    null, null, null, null, null));
+        } catch (org.camunda.bpm.model.xml.ModelParseException exception) {
+            Throwable cause = exception;
+            while (cause.getCause() != null) cause = cause.getCause();
+            issues.add(new com.abada.engine.bpmn.compatibility.BpmnValidationIssue(
+                    com.abada.engine.bpmn.compatibility.BpmnErrorCodes.UNSUPPORTED_ELEMENT,
+                    com.abada.engine.bpmn.compatibility.ValidationSeverity.ERROR,
+                    "The file does not follow the BPMN 2.0 schema: " + cause.getMessage(),
+                    null, null, null, null, "Export the diagram again from a BPMN 2.0 modeler."));
+        } catch (RuntimeException exception) {
+            // The BPMN model library fails on elements it does not know; the findings already name them.
+            if (!refused) throw exception;
+        }
+        throw new com.abada.engine.bpmn.compatibility.BpmnValidationException(issues.stream()
+                .sorted(Comparator.comparing(com.abada.engine.bpmn.compatibility.BpmnValidationIssue::severity,
+                        Comparator.comparing(severity -> severity
+                                != com.abada.engine.bpmn.compatibility.ValidationSeverity.ERROR)))
+                .toList());
     }
 
     public List<ProcessDefinitionEntity> getDeployedProcesses() {
