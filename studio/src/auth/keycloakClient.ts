@@ -13,6 +13,28 @@ const keycloak = new Keycloak({
 let keycloakInitPromise: Promise<boolean> | null = null;
 let keycloakInitialized = false;
 
+/** The pages of the identity provider where users change their own account. */
+export type AccountAction = "UPDATE_PROFILE" | "UPDATE_PASSWORD";
+export type AccountActionStatus = "success" | "cancelled" | "error";
+
+// Known while the redirect back is parsed, before React renders: kept until the app reads it.
+let accountActionStatus: AccountActionStatus | null = null;
+keycloak.onActionUpdate = (status) => {
+  accountActionStatus = status;
+};
+
+/** Leaves Studio for the identity provider's page, which sends the user back here. */
+export function openAccountAction(action: AccountAction) {
+  return keycloak.login({ action, redirectUri: window.location.origin });
+}
+
+/** How the account page the user just came back from ended; null when there was none. */
+export function takeAccountActionStatus(): AccountActionStatus | null {
+  const status = accountActionStatus;
+  accountActionStatus = null;
+  return status;
+}
+
 export type KeycloakUser = {
   id: string;
   username: string;

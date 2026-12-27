@@ -13,10 +13,10 @@ import {
 } from 'lucide-react';
 import { Project } from '@/api/projects';
 import { WorkflowFile } from '@/types';
-import { keycloak } from '@/auth/keycloakClient';
 import { getGroupsFromToken } from '@/auth/keycloakClient';
 import { IconButton, TooltipProvider, UITooltip } from '@/components/ui';
 import { SoundToggle } from '@/components/SoundToggle';
+import { UserMenu } from '@/components/UserMenu';
 import { ViewNav } from '@/components/ViewNav';
 import type { NavTab, StudioView } from '@/lib/studioViews';
 
@@ -70,9 +70,10 @@ export const Header: React.FC<HeaderProps> = ({
 }) => {
   return (
     <TooltipProvider delayDuration={0}>
-      <header className="h-14 bg-mocha border-b border-hairline px-4 flex items-center gap-3 z-20 shrink-0">
+      {/* The tabs stay centred while there is room; then the names on the left give way first. */}
+      <header className="h-14 bg-mocha border-b border-hairline px-4 grid grid-cols-[minmax(0,1fr)_auto_minmax(max-content,1fr)] items-center gap-3 z-20 shrink-0">
         {/* Brand + clean file identifier (left): the names truncate first, so nothing overlaps. */}
-        <div className="flex min-w-0 flex-1 basis-0 items-center gap-3">
+        <div className="flex min-w-0 items-center gap-3 overflow-hidden">
           <div className="flex shrink-0 items-center gap-2">
             <img src="/abada-app-icon.svg" alt="" className="w-8 h-8 rounded-[7px] glow-amethyst-subtle" />
             <span className="font-bold text-sm tracking-wide text-linen hidden lg:inline">
@@ -110,7 +111,7 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
 
         {/* Action Controls (right): labels fold to icons on narrower screens; tooltips keep the text */}
-        <div className="flex flex-1 basis-0 items-center justify-end gap-2 xl:gap-3 shrink-0">
+        <div className="flex items-center justify-end gap-2 xl:gap-3">
           {currentView === 'designer' && !readOnlyInstance && (
             <>
               <IconButton
@@ -143,14 +144,14 @@ export const Header: React.FC<HeaderProps> = ({
                   onClick={onRunSimulation}
                   disabled={isSimulating}
                   aria-label="Dry Run"
-                  className={`text-xs font-semibold px-2.5 xl:px-4 py-1.5 rounded-xl transition-all flex shrink-0 items-center gap-2 shadow-warm-md ${
+                  className={`text-xs font-semibold px-2.5 min-[1400px]:px-4 py-1.5 rounded-xl transition-all flex shrink-0 items-center gap-2 shadow-warm-md ${
                     isSimulating
                       ? 'bg-saffron/50 text-charcoal cursor-not-allowed'
                       : 'bg-saffron hover:bg-saffron-bright text-charcoal active:scale-95'
                   }`}
                 >
-                  {isSimulating ? <><RotateCcw className="w-3.5 h-3.5 animate-spin" /><span className="hidden xl:inline">Dry Running…</span></>
-                    : <><Play className="w-3.5 h-3.5 fill-charcoal" /><span className="hidden xl:inline">Dry Run</span></>}
+                  {isSimulating ? <><RotateCcw className="w-3.5 h-3.5 animate-spin" /><span className="hidden min-[1400px]:inline">Dry Running…</span></>
+                    : <><Play className="w-3.5 h-3.5 fill-charcoal" /><span className="hidden min-[1400px]:inline">Dry Run</span></>}
                 </button>
               </UITooltip>
 
@@ -162,14 +163,14 @@ export const Header: React.FC<HeaderProps> = ({
                   onClick={onDeploy}
                   disabled={isDeploying}
                   aria-label={gitManaged ? 'Start' : 'Deploy & Start'}
-                  className={`text-xs font-semibold px-2.5 xl:px-4 py-1.5 rounded-lg transition-all flex shrink-0 items-center gap-2 ${
+                  className={`text-xs font-semibold px-2.5 min-[1400px]:px-4 py-1.5 rounded-lg transition-all flex shrink-0 items-center gap-2 ${
                     isDeploying
                       ? 'bg-mineral-teal/50 text-charcoal cursor-not-allowed'
                       : 'bg-mineral-teal hover:bg-mineral-teal-bright text-charcoal active:scale-95'
                   }`}
                 >
-                  {isDeploying ? <><RotateCcw className="w-3.5 h-3.5 animate-spin" /><span className="hidden xl:inline">Starting…</span></>
-                    : <><CheckCircle2 className="w-3.5 h-3.5" /><span className="hidden xl:inline">{gitManaged ? 'Start' : 'Deploy & Start'}</span></>}
+                  {isDeploying ? <><RotateCcw className="w-3.5 h-3.5 animate-spin" /><span className="hidden min-[1400px]:inline">Starting…</span></>
+                    : <><CheckCircle2 className="w-3.5 h-3.5" /><span className="hidden min-[1400px]:inline">{gitManaged ? 'Start' : 'Deploy & Start'}</span></>}
                 </button>
               </UITooltip>
             </>
@@ -191,24 +192,7 @@ export const Header: React.FC<HeaderProps> = ({
             onClick={onOpenSettings}
           />
 
-          <button
-            type="button"
-            data-cuelume-tap={keycloak.authenticated ? 'close' : 'tap'}
-            onClick={() => {
-              if (keycloak.authenticated) {
-                keycloak.logout({ redirectUri: window.location.origin });
-              } else {
-                keycloak.login({ redirectUri: window.location.origin });
-              }
-            }}
-            className={`flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-all shrink-0 ${
-              keycloak.authenticated
-                ? 'text-sand border-hairline bg-charcoal'
-                : 'text-white border-transparent bg-amethyst hover:bg-amethyst-bright'
-            }`}
-          >
-            {keycloak.authenticated ? 'Sign Out' : 'Sign In'}
-          </button>
+          <UserMenu />
         </div>
       </header>
     </TooltipProvider>
