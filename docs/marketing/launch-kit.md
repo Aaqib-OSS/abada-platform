@@ -153,7 +153,7 @@ Changelog News, TLDR (AI / DevOps), Self-Host Weekly (selfh.st), DevOps'ish, AI 
 
 | Question | Honest answer |
 | --- | --- |
-| Why AGPL? | So improvements to a hosted Abada stay open. Workers you write against the SDK are Apache-2.0, so your business code is not affected by the AGPL. Releases up to `1.0.0-rc.5` were MIT. |
+| Why AGPL? | So that anyone who offers a modified Abada over a network shares its source. Workers you write against the SDK are Apache-2.0, so your business code is not affected by the AGPL. Releases up to `1.0.0-rc.5` were MIT. |
 | Why not Temporal? | Temporal is a durable code-execution platform; Abada is a process runtime with human tasks, BPMN import, decision tables and an engine-enforced contract for AI output. Different layer — see `comparison-draft.md`. |
 | Why not n8n / Zapier? | Those are integration automation tools. Abada targets processes that need audit, human approval and transactional state in your own PostgreSQL. |
 | Why not just LangGraph? | LangGraph orchestrates the model; Abada decides what the model's answer is allowed to change, persists the process durably and puts people in the loop. They can be combined: a LangGraph agent can be an external worker. **[verify example exists before saying so]** |

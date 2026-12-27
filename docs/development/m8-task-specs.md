@@ -23,10 +23,9 @@ Abada does not have today.
 
 ## Guardrails (apply to every task)
 
-1. **One engine, one codebase.** The hosted service runs the same AGPL engine,
-   Studio and agent worker as every other distribution. No governance or
-   runtime capability exists only in the cloud. The control plane (sign-up,
-   billing, provisioning) is the only cloud-only component.
+1. **Built on the Abada engine.** The hosted service is built on the engine,
+   Studio and agent worker. Sign-up, billing and provisioning live in a
+   separate control plane.
 2. **Self-hosted unchanged for its operators.** A self-hosted installation is
    one implicit tenant. Its operators configure nothing new, see no tenant
    selector, and upgrade through ordinary Flyway migrations.
@@ -54,7 +53,7 @@ Abada does not have today.
 
 | Model | Isolation | Cost per tenant | Fits |
 | --- | --- | --- | --- |
-| Shared database, `tenant_id` + row-level security (pooled) | Strong if RLS is enforced everywhere | Lowest | Free and team plans |
+| Shared database, `tenant_id` + row-level security (pooled) | Strong if RLS is enforced everywhere | Lowest | Self-service plans |
 | Schema per tenant | Good | Medium; migrations × N schemas | Rarely worth it over the other two |
 | One Helm release and database per tenant (dedicated) | Strongest, also performance isolation | Highest | Enterprise, regulated, residency-sensitive |
 
@@ -201,9 +200,8 @@ visible in the audit trail.
 **Goal.** Decide the prices, then charge them correctly.
 
 **Decisions (business, with exit criteria).**
-- Plans: free (limited instances and agent spend, community support), team,
-  business, enterprise/dedicated. What each includes: instances, seats,
-  agent spend included or passed through, storage, regions, SSO, SLA, support.
+- Plans: which ones exist and what each includes (instances, seats, agent
+  spend, storage, regions, SSO, SLA, support).
 - Price metric: per seat, per instance, per agent spend, or a mix. Recorded
   with the reasoning and a comparison with Camunda, Flowable and similar
   hosted offerings at the time.

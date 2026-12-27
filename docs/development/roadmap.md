@@ -67,9 +67,9 @@ Abada is the governed runtime for AI-driven business processes:
   changed by cloud work. **Kubernetes / cloud-native** (a Helm chart, on
   premises or in a public cloud) runs the same images, the same engine and the
   same migrations, and may use managed PostgreSQL, S3 or GCP Cloud Storage and
-  an external secret store. No feature exists in one distribution only.
+  an external secret store.
 - From M8, a hosted service, **Abada Cloud** (multi-tenant SaaS operated by
-  us), runs the same engine. Self-hosted installations keep working as a
+  us), is built on the Abada engine. Self-hosted installations keep working as a
   single implicit tenant with no visible change.
 
 Target users: regulated and sovereignty-sensitive organisations (banks,
@@ -227,11 +227,10 @@ schema, the API and the worker protocol, and the service needs pricing,
 billing and operations that do not exist yet. Depends on M7 (the chart, the
 cloud object stores and managed PostgreSQL are its foundation).
 
-**Guardrails:** one engine and one AGPL codebase for every distribution; no
-governance or runtime capability exists only in the hosted service; a
-self-hosted installation runs as one implicit tenant and its operators see no
-change; tenant isolation is enforced in the database, not only in code; a
-tenant can always leave with all of its data and run it self-hosted.
+**Guardrails:** a self-hosted installation runs as one implicit tenant
+and its operators see no change; tenant isolation is enforced in the database,
+not only in code; a tenant can always leave with all of its data and run it
+self-hosted.
 
 - [ ] P1 Tenancy model decision record: pooled tier (shared database, `tenant_id` and PostgreSQL row-level security) and dedicated tier (one M7 Helm release per tenant); what each plan gets; decided and recorded before any code
 - [ ] P2 Tenant in the engine: `tenant_id` on every tenant-owned table (Flyway, fresh and upgrade paths, self-hosted rows backfilled to the default tenant); row-level security policies; tenant context from the JWT and the worker credential; every query, lease, scheduler, timer and outbox row scoped
@@ -239,7 +238,7 @@ tenant can always leave with all of its data and run it self-hosted.
 - [ ] P4 Control plane (`abada-cloud`): sign-up, organisations, plans, provisioning of pooled and dedicated tenants, suspension, deletion with a verified purge; operator console
 - [ ] P5 Identity: hosted accounts with MFA for small teams; per-tenant SSO federation (OIDC, then SAML) for organisations that bring their own IdP; invitations and roles per tenant
 - [ ] P6 Metering and quotas: usage events written through the transactional outbox (instances started, agent calls, tokens and model spend, storage, seats); quotas and spend caps enforced by the engine; usage visible to the tenant in Studio
-- [ ] P7 Pricing and billing: plans and prices decided (free tier, team, business, enterprise/dedicated); billing provider with card and African payment rails (mobile money); invoices, VAT, trials, dunning, plan changes
+- [ ] P7 Pricing and billing: plans and prices decided; billing provider with card and African payment rails (mobile money); invoices, VAT, trials, dunning, plan changes
 - [ ] P8 Models in the hosted service: bring-your-own provider key per tenant, or Abada-managed models billed by metered spend; per-tenant spend caps; the evidence record unchanged
 - [ ] P9 Regions and data residency: at least one EU and one African region at launch, a tenant pinned to its region, backups kept in-region, residency stated in the contract
 - [ ] P10 Portability: export a tenant (definitions, versions, instances and history, audit, files, configuration without secrets) and import it into a self-hosted install; tested on every release
