@@ -22,9 +22,9 @@ in 1.3.0, and the public launch (r/java, Show HN, planned around FOSDEM
 | Track | In 1.3.0 | After the launch |
 | --- | --- | --- |
 | Git sync (M6) | G1 export and import, G2 commit SHA on deploy and CI recipe, G3 Git-managed projects, G4 two-way sync between Studio and the branch (added 2026-12-24) | A local authoring tool (VS Code extension), pull requests from Studio |
-| Business Entities | B1 Entity Types and graphical editor, B2 create and seal, B3 attach, B4 change requests | — |
+| Business Entities | B1 Entity Types and graphical editor, B2 create and seal, B3 attach, B4 change requests | Erasure of personal data on request |
 | Kubernetes (M7) | C1 Helm chart, C2 engine on Kubernetes, C3 Kubernetes gate in CI | C4–C8 |
-| Other | U0 requests adapted to recent models, messages and timers (added 2026-12-27) | N1 Office files, SDK track L1–L7, notifications W1–W2, a Studio `/agents` list |
+| Other | U0 requests adapted to recent models, messages and timers (added 2026-12-27) | N1 Office files, SDK track L1–L7, notifications W1–W4, connectors H0–H2, a Studio `/agents` list |
 
 The three tracks run in parallel. G1 comes first in Git sync because G2 and
 the export of Entity Types (B1) build on it; Kubernetes depends on neither.
@@ -282,19 +282,41 @@ worker SDK stays in `sdk/java` for now.
 Added on 2026-12-26. Nothing here enters 1.3.0; dates are set after the launch.
 
 A person learns that work is waiting for them even when Studio is closed.
-Studio gains one notification centre, and other systems can subscribe to a
-signed webhook.
+Studio first gains one notification centre and a signed webhook, then delivery
+channels are added, Slack and e-mail first.
 
 **Guardrails:** the engine decides who is notified, from task assignment and
-project roles; no network call inside a workflow transaction, and a webhook
-destination that is down never delays a process or another destination; nothing
-leaves the installation until a webhook is configured, and only to hosts an
-administrator allows; a message carries the process and
-task names, the due date and a link, never process variables unless the project
-chooses to; following the link still requires sign-in and access.
+project roles, and a channel only decides how; no network call inside a
+workflow transaction, and a channel or webhook destination that is down never
+delays a process or another one; nothing leaves the installation until a channel
+or webhook is configured, and only to hosts an administrator allows; a message
+carries the process and task names, the due date and a link, never process
+variables unless the project chooses to; following the link still requires
+sign-in and access.
 
 - [ ] W1 Notification centre in Studio: direct links to a task, an instance and an incident; one common event when an incident opens; recipients computed by the engine (assignee, candidate groups, escalation groups, tool approvers, project operators); a bell with read and unread across all projects; preferences per topic; browser notifications while Studio is open in a background tab. Done when a task created in a project that is not open appears in the bell and one click opens it
 - [ ] W2 Signed webhook: subscriptions filtered by project and topic, signed following the Standard Webhooks specification, with a timeout and separate retries per destination; `abada.outbox.webhook-urls` keeps working. Done when a failing destination delays neither the others nor the engine, on PostgreSQL with two engines
+- [ ] W3 Slack and e-mail: the channel plugin contract (settings, test send, delivery result), encrypted credentials, a delivery log; Slack through an app created by the customer, to channels and direct messages; e-mail through the customer's SMTP server; channels chosen per project and per group. Done when nothing is lost after Slack is unreachable for an hour
+- [ ] W4 Microsoft Teams (Power Automate Workflows) and Mattermost, on the W3 contract, with no engine change
+
+## Track — Connectors (after the 1.3.0 launch)
+
+Added on 2026-12-27. Nothing here enters 1.3.0; dates are set after the launch.
+
+Today an `engine-task` needs a worker program for every call to another system.
+A connector describes an HTTP call in Studio, without code, and a runner shipped
+with Abada makes the call. The worker SDKs keep their role for heavier
+integrations.
+
+**Guardrails:** opt-in and additive, an `engine-task` that uses none of this
+behaves exactly as before; no network call inside a workflow transaction; calls
+go only to hosts an administrator allows, and none by default; a secret never
+appears in variables, history, logs or exports; a version of a connector is
+approved by a person before a process can use it.
+
+- [ ] H0 Contract of the `engine-task`: optional `inputs`, `result_variable` and `output_schema`, so a worker receives and writes only what the step declares. Done when an unchanged worker receives only the declared inputs, and a variable written outside `result_variable` is refused
+- [ ] H1 HTTP connectors without code: editor in Studio, versions with approval, encrypted credentials, a simulated and a real test, a call log, and the choice of an operation in the `engine-task`. Done when a person creates a connector, another approves it and a process uses it without a terminal, on Compose and on Kubernetes
+- [ ] H2 Incoming messages: a signed address that an external system can call to resume a waiting process, with duplicates refused, and a message that arrives early kept for a limited time. Done when an external system resumes a process without an Abada token
 
 ## Track — Business Entities (1.3.0)
 
@@ -316,6 +338,10 @@ an entity at start or mid-run, to read a pinned version or to change it.
 - [x] B3 Attach: entity on instance start, `entity-attach` node in `read` mode pinned to a version, lineage links, replay on the same version, attached entities in the instance's Entity tab (see [`business-entities.md`](../reference/business-entities.md#attaching-an-entity))
 - [x] B4 Change requests: several change processes per type with allowed fields, change lock, JSON Patch and diff, four-eyes, agent-proposed patches, commit with optimistic check, prefilled form limited to the allowed fields (see [`business-entities.md`](../reference/business-entities.md#changing-an-entity))
 - [x] Links between entities: field type `entity`, one or a list, to any depth, pinned to the signed version; `entity-create` node that seals an entity mid-run (see [`business-entities.md`](../reference/business-entities.md#linking-entities))
+
+After the launch:
+
+- [ ] Erasure of personal data on request: destroying the per-entity key that already encrypts the `pii` fields. Done when an entity is erased and its hash chain still verifies
 
 ## Track — Messages and timers (1.3.0)
 
